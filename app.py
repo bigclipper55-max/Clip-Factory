@@ -34,15 +34,15 @@ def parse_time(text: str) -> float:
     return download._hms_to_seconds(text)
 
 
-def show_result(video: Path, post_file: Path):
+def show_result(video: Path, post_file: Path, where: str = "clip"):
     c1, c2 = st.columns([1, 1.3])
     with c1:
         st.video(str(video))
     with c2:
         st.text_area("Caption + hashtags (copy this into TikTok / Instagram)",
-                     post_file.read_text(encoding="utf-8"), height=220, key=f"txt-{video}")
+                     post_file.read_text(encoding="utf-8"), height=220, key=f"txt-{where}-{video}")
         st.download_button("⬇️ Download video", video.read_bytes(), file_name=video.name,
-                           mime="video/mp4", key=f"dl-{video}", on_click="ignore")
+                           mime="video/mp4", key=f"dl-{where}-{video}", on_click="ignore")
         st.caption(f"Saved to: {video}")
 
 
@@ -295,7 +295,7 @@ with tab_story:
                                                         sample=sample)
                 status.update(label="Done!", state="complete")
                 st.subheader(s.title)
-                show_result(video, post)
+                show_result(video, post, "story")
             except Exception as e:
                 status.update(label="Something went wrong", state="error")
                 st.error(friendly(e))
@@ -363,7 +363,7 @@ with tab_auto:
         with st.container(border=True):
             txt = v.with_suffix(".txt")
             if txt.exists():
-                show_result(v, txt)
+                show_result(v, txt, "review")
             else:
                 st.video(str(v))
             b1, b2 = st.columns(2)
@@ -496,7 +496,7 @@ with tab_stats:
 # ---------------- library ----------------
 with tab_library:
     st.header("Your finished videos")
-    vids = sorted(config.OUTPUT_DIR.rglob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
+    vids = sorted(set(config.OUTPUT_DIR.rglob("*.mp4")), key=lambda p: p.stat().st_mtime, reverse=True)
     if not vids:
         st.info("Nothing yet. Make some clips first!")
     st.caption(f"All videos are in: {config.OUTPUT_DIR}")
@@ -504,7 +504,7 @@ with tab_library:
         txt = v.with_suffix(".txt")
         with st.expander(f"{v.parent.name} / {v.name}"):
             if txt.exists():
-                show_result(v, txt)
+                show_result(v, txt, "library")
             else:
                 st.video(str(v))
 

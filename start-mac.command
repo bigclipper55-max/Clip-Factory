@@ -70,12 +70,24 @@ make_mac_app() {
     iconutil -c icns "$set" -o "$dest/Contents/Resources/applet.icns" >/dev/null 2>&1
   fi
   echo "$stamp" > "$dest/Contents/Resources/clipfactory.txt"
+  echo "Made the Clip Factory app in $1"
   codesign --force --deep --sign - "$dest" >/dev/null 2>&1
   touch "$dest"
 }
 if [ "$(uname)" = "Darwin" ]; then
-  make_mac_app "$HOME/Desktop"
-  mkdir -p "$HOME/Applications" && make_mac_app "$HOME/Applications"
+  mkdir -p "$HOME/Applications"
+  make_mac_app "$HOME/Applications"
+  # copy it to the Desktop too (macOS may ask to let Terminal use the Desktop: click OK)
+  if [ -d "$HOME/Applications/Clip Factory.app" ] && \
+     [ "$(cat "$HOME/Desktop/Clip Factory.app/Contents/Resources/clipfactory.txt" 2>/dev/null)" != \
+       "$(cat "$HOME/Applications/Clip Factory.app/Contents/Resources/clipfactory.txt")" ]; then
+    rm -rf "$HOME/Desktop/Clip Factory.app" 2>/dev/null
+    if cp -R "$HOME/Applications/Clip Factory.app" "$HOME/Desktop/" 2>/dev/null; then
+      echo "Put the Clip Factory app on your Desktop."
+    else
+      echo "Couldn't put the app on your Desktop. It's in your Applications folder: $HOME/Applications"
+    fi
+  fi
 fi
 
 # ---------- 4. install / update Python packages (only when needed) ----------

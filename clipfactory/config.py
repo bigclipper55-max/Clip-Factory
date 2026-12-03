@@ -36,8 +36,14 @@ def _migrate_old_layout():
 
 
 _migrate_old_layout()
-load_dotenv(ENV_FILE)
 load_dotenv(ROOT / ".env")  # older location, if present
+load_dotenv(ENV_FILE, override=True)  # the key you pasted in the app always wins
+
+# Only ever use the API key from console.anthropic.com. Other Claude sign-ins that
+# might exist on this computer (Claude Code etc.) send a different kind of token
+# that the app can't use, so ignore them.
+for _var in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_BASE_URL"):
+    os.environ.pop(_var, None)
 
 for _d in (OUTPUT_DIR, DOWNLOADS_DIR, BACKGROUNDS_DIR, SERIES_DIR, WORK_DIR):
     _d.mkdir(exist_ok=True)
@@ -50,8 +56,45 @@ WIDTH, HEIGHT = 1080, 1920
 FPS = 30
 
 
+def claude_key() -> str:
+    return (os.getenv("ANTHROPIC_API_KEY") or "").strip().strip('"').strip("'")
+
+
 def has_claude_key() -> bool:
-    return bool(os.getenv("ANTHROPIC_API_KEY") or os.getenv("ANTHROPIC_AUTH_TOKEN"))
+    return bool(claude_key())
+
+
+def save_claude_key(key: str):
+    key = "".join(key.split()).strip('"').strip("'")  # remove spaces / line breaks from pasting
+    lines = []
+    if ENV_FILE.exists():
+        lines = [l for l in ENV_FILE.read_text().splitlines() if not l.startswith("ANTHROPIC_API_KEY")]
+    lines.append(f"ANTHROPIC_API_KEY={key}")
+    ENV_FILE.write_text("\n".join(lines) + "\n")
+    os.environ["ANTHROPIC_API_KEY"] = key
+
+
+def key_problem(key: str) -> str:
+    """A friendly warning if the pasted text doesn't look like an API key."""
+    key = "".join(key.split())
+    if key.startswith("sk-ant-oat"):
+        return ("That's a Claude Code sign-in token, not an API key. Get an API key at "
+                "console.anthropic.com → API Keys (it starts with sk-ant-api).")
+    if not key.startswith("sk-ant-"):
+        return ("That doesn't look like a Claude API key. Get one at console.anthropic.com → "
+                "API Keys; it starts with sk-ant-api.")
+    return ""
+
+
+def claude_client():
+    import anthropic
+
+    return anthropic.Anthropic(api_key=claude_key())
+
+
+KEY_HELP = ("Your Claude API key didn't work. Make a new one at console.anthropic.com → API Keys "
+            "(it starts with sk-ant-api), check you have credit under Billing, then click "
+            "'Change API key' in the left sidebar and paste it.")
 
 
 def ffmpeg_exe() -> str:

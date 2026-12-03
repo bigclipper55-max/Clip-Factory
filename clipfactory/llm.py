@@ -7,7 +7,7 @@ from typing import TypeVar
 import anthropic
 from pydantic import BaseModel, Field
 
-from .config import CLAUDE_MODEL
+from .config import CLAUDE_MODEL, claude_client
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -47,7 +47,7 @@ class Story(BaseModel):
 # ---------- Claude call ----------
 
 def _ask(prompt: str, schema: type[T], system: str, effort: str = "high") -> T:
-    client = anthropic.Anthropic()
+    client = claude_client()
     resp = client.beta.messages.parse(
         model=CLAUDE_MODEL,
         max_tokens=16000,

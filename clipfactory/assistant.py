@@ -10,13 +10,14 @@ from typing import Callable
 import anthropic
 
 from . import captions, render, settings, story
-from .config import CLAUDE_MODEL, OUTPUT_DIR, WORK_DIR, list_backgrounds
+from .config import CLAUDE_MODEL, claude_client, OUTPUT_DIR, WORK_DIR, list_backgrounds
 
 SYSTEM = """You are the built-in assistant of Clip Factory, an app that makes TikTok / Instagram
 Reels videos: clips from YouTube/Twitch videos, and AI story series with recurring characters.
 The user is a beginner creator growing a clips + AI stories account to make money.
 
-You can change the app for them using your tools: settings (caption style, @handle, zoom,
+You can clip a video from a link, run the auto-clipper on their watchlist of streamers, add
+streamers to that watchlist, and change the app using your tools: settings (caption style, @handle, zoom,
 story length), story series (create, rename, vibe, voice), the characters in a series
 (add, edit, delete), and you can make sample videos so they can see changes.
 Look at the current state with get_overview before changing things.
@@ -27,6 +28,8 @@ Rules:
   Make a sample when they ask to see something, not on every change.
 - Character pictures are uploaded on the "AI story video" tab; you can't upload them. Tell them
   where to do it if they ask.
+- You can't browse YouTube to discover videos yourself. To find popular videos, add streamers
+  to the watchlist and run the auto-clipper, or ask the user for a link.
 - You can't change the app's code. If they want a new feature, say so and suggest they ask
   Claude in their project chat.
 - Give short, practical growth advice when asked (hooks, posting 3-5x a day, videos over
@@ -72,6 +75,17 @@ TOOLS = [
           "preview a series' style, voice and pictures.", {
               "series": S, "idea": S, "seconds": {"type": "integer", "description": "15-40"}},
           ["series"]),
+    _tool("clip_video", "Download a YouTube/Twitch video by link and cut its best moments into "
+          "vertical clips (takes a few minutes; costs a few cents).", {
+              "url": S, "what_is_it": {**S, "description": "short description, e.g. 'Kai Cenat GTA 6 reaction'"},
+              "clips": {"type": "integer", "description": "how many clips, 1-5"},
+              "start": {**S, "description": "optional, only from this time, e.g. 1:20:00"},
+              "end": {**S, "description": "optional, only to this time"}}, ["url"]),
+    _tool("run_auto_clip", "Run the auto-clipper over the watchlist: finds the most popular recent "
+          "videos/clips of the saved streamers and clips them into the review queue.", {}),
+    _tool("add_to_watchlist", "Add a streamer/channel to the auto-clip watchlist.", {
+        "creator": S, "url": {**S, "description": "YouTube channel or Twitch channel link"},
+        "niche": S}, ["creator", "url"]),
     _tool("make_next_part", "Make the real next part of a series (saved in the series' story).", {
         "series": S, "idea": S, "seconds": {"type": "integer"}}, ["series"]),
 ]
@@ -163,6 +177,34 @@ def run_tool(name: str, args: dict, videos: list[Path], say: Callable[[str], Non
                                 bgs[0] if bgs else None)
         videos.append(v)
         return f"Made preview video {v.name} (shown to the user)."
+    if name == "clip_video":
+        from . import clipper, download
+
+        path = download.download(args["url"], args.get("start", ""), args.get("end", ""), say)
+        layout = st.get("auto_layout", "blur")
+        bgs = list_backgrounds()
+        res = clipper.make_clips(path, args.get("what_is_it") or path.stem,
+                                 n_clips=max(1, min(5, int(args.get("clips") or 2))),
+                                 layout=layout if (layout != "split" or bgs) else "blur",
+                                 background=bgs[0] if bgs else None, highlight_color=st["highlight"],
+                                 watermark=st["handle"], progress=say)
+        videos.extend(r.video for r in res)
+        return "Made clips: " + json.dumps([{"file": r.video.name, "hook": r.hook} for r in res])
+    if name == "run_auto_clip":
+        from . import autoclip
+
+        made = autoclip.run(say)
+        videos.extend(made[:6])
+        return f"Auto-clip made {len(made)} clip(s); they're in the review queue on the Auto-clip tab."
+    if name == "add_to_watchlist":
+        from . import autoclip
+
+        if autoclip.source_kind(args["url"]) == "other":
+            return "Error: that isn't a YouTube or Twitch channel link."
+        w = list(st.get("watchlist") or [])
+        w.append({"creator": args["creator"], "url": args["url"], "niche": args.get("niche") or "streamer clips"})
+        settings.save(watchlist=w)
+        return f"Added {args['creator']} to the watchlist."
     if name in ("make_sample_story", "make_next_part"):
         s = _find(args["series"])
         sample = name == "make_sample_story"
@@ -180,7 +222,7 @@ def chat(history: list, user_text: str, say: Callable[[str], None] | None = None
     """Send one message. `history` (API-format messages) is updated in place.
     Returns (reply text, videos made)."""
     say = say or (lambda _m: None)
-    client = anthropic.Anthropic()
+    client = claude_client()
     history.append({"role": "user", "content": user_text})
     videos: list[Path] = []
     for _ in range(12):

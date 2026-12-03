@@ -20,6 +20,16 @@ def save_upload(upload, folder: Path, name: str | None = None) -> Path:
     return path
 
 
+def friendly(e: Exception) -> str:
+    """Turn errors into plain-English messages."""
+    text = str(e)
+    if "authentication_error" in text or "invalid x-api-key" in text.lower() or "401" in text[:20]:
+        return config.KEY_HELP
+    if "credit balance is too low" in text.lower():
+        return "Your Claude account is out of credit. Add some at console.anthropic.com → Billing."
+    return text
+
+
 def parse_time(text: str) -> float:
     return download._hms_to_seconds(text)
 
@@ -39,19 +49,28 @@ def show_result(video: Path, post_file: Path):
 # ---------------- sidebar ----------------
 with st.sidebar:
     st.title("🎬 Clip Factory")
-    if config.has_claude_key():
+    bad_key = config.key_problem(config.claude_key()) if config.has_claude_key() else ""
+    if bad_key:
+        st.error(bad_key)
+        st.session_state["change_key"] = True
+    if config.has_claude_key() and not st.session_state.get("change_key"):
         st.success("Claude is connected ✅")
-    else:
-        st.warning("No Claude API key yet. Clips will still work, but picks the loudest "
-                   "moments instead of the smartest ones, and AI stories need the key.")
-        key = st.text_input("Paste your Anthropic API key", type="password")
-        if key and st.button("Save key"):
-            env = config.ENV_FILE
-            lines = [l for l in env.read_text().splitlines() if not l.startswith("ANTHROPIC_API_KEY")] if env.exists() else []
-            lines.append(f"ANTHROPIC_API_KEY={key.strip()}")
-            env.write_text("\n".join(lines) + "\n")
-            os.environ["ANTHROPIC_API_KEY"] = key.strip()
+        if st.button("Change API key"):
+            st.session_state["change_key"] = True
             st.rerun()
+    else:
+        if not config.has_claude_key():
+            st.warning("No Claude API key yet. Clips will still work, but picks the loudest "
+                       "moments instead of the smartest ones, and AI stories need the key.")
+        key = st.text_input("Paste your Anthropic API key (from console.anthropic.com)", type="password")
+        if key and st.button("Save key"):
+            problem = config.key_problem(key)
+            if problem:
+                st.error(problem)
+            else:
+                config.save_claude_key(key)
+                st.session_state["change_key"] = False
+                st.rerun()
 
     st.divider()
     st.subheader("Gameplay backgrounds")
@@ -152,7 +171,7 @@ with tab_clip:
                 st.divider()
         except Exception as e:  # show beginners a readable error
             status.update(label="Something went wrong", state="error")
-            st.error(str(e))
+            st.error(friendly(e))
 
 # ---------------- AI stories ----------------
 with tab_story:
@@ -272,7 +291,7 @@ with tab_story:
                 show_result(video, post)
             except Exception as e:
                 status.update(label="Something went wrong", state="error")
-                st.error(str(e))
+                st.error(friendly(e))
 
 # ---------------- auto-clip ----------------
 with tab_auto:
@@ -322,7 +341,7 @@ with tab_auto:
             status.update(label=f"Done: {len(new)} new clip(s) to review", state="complete")
         except Exception as e:
             status.update(label="Something went wrong", state="error")
-            st.error(str(e))
+            st.error(friendly(e))
     st.caption("Already-clipped videos are remembered, so running it again only grabs new ones.")
 
     st.subheader("Review queue")
@@ -375,7 +394,7 @@ with tab_ai:
                     reply, vids = assistant.chat(hist, prompt, lambda m: status.write(m))
                     status.update(label="Done", state="complete")
                 except Exception as e:
-                    reply, vids = f"Something went wrong: {e}", []
+                    reply, vids = f"Something went wrong: {friendly(e)}", []
                     status.update(label="Error", state="error")
                     del hist[keep:]  # drop the broken turn so the next message starts clean
                 st.markdown(reply)
@@ -405,7 +424,7 @@ with tab_stats:
         try:
             posts, earn = _load(link)
         except Exception as e:
-            st.error(str(e))
+            st.error(friendly(e))
             st.stop()
 
         total_earned = float(earn["Earned ($)"].sum()) if "Earned ($)" in earn else 0.0

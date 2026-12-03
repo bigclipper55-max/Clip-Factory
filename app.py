@@ -9,13 +9,13 @@ from pathlib import Path
 
 import streamlit as st
 
-from clipfactory import clipper, config, download, render, story
+from clipfactory import assistant, clipper, config, download, render, settings, story
 
 st.set_page_config(page_title="Clip Factory", page_icon="🎬", layout="wide")
 
 
-def save_upload(upload, folder: Path) -> Path:
-    path = folder / upload.name
+def save_upload(upload, folder: Path, name: str | None = None) -> Path:
+    path = folder / (name or upload.name)
     path.write_bytes(upload.getbuffer())
     return path
 
@@ -62,11 +62,22 @@ with st.sidebar:
     if up_bg and st.button("Add to backgrounds"):
         save_upload(up_bg, config.BACKGROUNDS_DIR)
         st.rerun()
-    watermark = st.text_input("Your @handle (shown small at the bottom)", value="")
-    highlight = st.selectbox("Caption highlight colour", ["yellow", "green", "white"])
+    st.divider()
+    st.subheader("Caption style")
+    cfg = settings.load()
+    watermark = st.text_input("Your @handle (shown small at the bottom)", value=cfg["handle"])
+    highlight = st.selectbox("Highlight colour", list(settings.COLORS),
+                             index=list(settings.COLORS).index(cfg["highlight"]))
+    cap_size = st.slider("Caption size", 70, 170, int(cfg["caption_size"]))
+    wpc = st.slider("Words on screen at once", 1, 5, int(cfg["words_per_caption"]))
+    zoom = st.checkbox("Slow zoom on story pictures", value=bool(cfg["zoom"]))
+    new = {"handle": watermark, "highlight": highlight, "caption_size": cap_size,
+           "words_per_caption": wpc, "zoom": zoom}
+    if any(cfg[k] != v for k, v in new.items()):
+        settings.save(**new)
 
-tab_clip, tab_story, tab_library, tab_help = st.tabs(
-    ["✂️ Clip a video", "🤖 AI story video", "📁 My videos", "❓ Help"])
+tab_clip, tab_story, tab_ai, tab_library, tab_help = st.tabs(
+    ["✂️ Clip a video", "📖 AI story video", "🤖 AI assistant", "📁 My videos", "❓ Help"])
 
 # ---------------- clipping ----------------
 with tab_clip:
@@ -155,64 +166,152 @@ with tab_story:
     pick = st.selectbox("Series", names, key="series_pick")
 
     if pick == "➕ New series":
-        s_name = st.text_input("Series name", placeholder="e.g. My Weird Neighbor Gary")
-        s_chars = st.text_area("Main characters (who they are, how they act)",
-                               placeholder="Gary: 50, quiet, digs holes at night, secretly kind.\n"
-                                           "Me (narrator): 24, nosy, lives next door.")
-        s_style = st.text_input("Genre / vibe", placeholder="funny mystery with a twist every part")
+        s_name = st.text_input("Series name", placeholder="e.g. Jordan & Penelope")
+        s_style = st.text_input("Genre / vibe", placeholder="romantic drama with a twist every part")
         s_voice_label = st.selectbox("Narrator voice", list(story.VOICES))
-        s_imgs = st.file_uploader("Character pictures (optional, up to 2, shown side by side "
-                                  "every part)", type=["png", "jpg", "jpeg", "webp"],
-                                  accept_multiple_files=True)
-        if st.button("Create series"):
-            if not (s_name and s_chars):
-                st.error("Give the series a name and at least one character.")
+        st.caption("You'll add the characters (with pictures) on the next screen.")
+        if st.button("Create series", type="primary"):
+            if not s_name.strip():
+                st.error("Give the series a name.")
+            elif any(x.name.lower() == s_name.strip().lower() for x in all_series):
+                st.error("You already have a series with that name.")
             else:
-                paths = [str(save_upload(f, config.SERIES_DIR)) for f in (s_imgs or [])[:2]]
-                story.Series(s_name.strip(), s_chars, s_style or "suspenseful story",
-                             story.VOICES[s_voice_label], images=paths).save()
+                story.Series(s_name.strip(), style=s_style or "suspenseful story",
+                             voice=story.VOICES[s_voice_label]).save()
                 st.session_state["select_series"] = s_name.strip()
-                st.session_state["flash"] = f"Series '{s_name.strip()}' created! Now make part 1 below."
+                st.session_state["flash"] = f"Series '{s_name.strip()}' created! Now add your characters."
                 st.rerun()
     else:
-        series = next(s for s in all_series if s.name == pick)
-        st.caption(f"{len(series.parts)} part(s) made so far. Next is part {len(series.parts) + 1}.")
-        with st.expander("Characters, pictures and story so far"):
-            st.write(series.characters)
-            if series.pictures:
-                st.image([str(p) for p in series.pictures], width=180)
-            new_imgs = st.file_uploader("Replace character pictures (up to 2)",
-                                        type=["png", "jpg", "jpeg", "webp"],
-                                        accept_multiple_files=True, key=f"imgs-{series.name}")
-            if new_imgs and st.button("Save pictures"):
-                series.images = [str(save_upload(f, config.SERIES_DIR)) for f in new_imgs[:2]]
-                series.image = ""
-                series.save()
-                st.rerun()
-            for i, p in enumerate(series.parts, 1):
-                st.markdown(f"**Part {i}:** {p[:250]}...")
-        idea = st.text_input("Idea for this part (optional)", placeholder="Gary finds out I've been watching")
-        seconds = st.slider("Length (seconds)", 30, 150, 65,
+        series = next(x for x in all_series if x.name == pick)
+        st.caption(f"Vibe: {series.style}  ·  {len(series.parts)} part(s) made so far. "
+                   f"Next is part {len(series.parts) + 1}.")
+
+        # ---- characters ----
+        st.subheader("Characters")
+        if not series.cast and series.characters:
+            st.info("This series still uses the old character text box:\n\n" + series.characters +
+                    "\n\nAdd each character below to give them their own picture.")
+        st.caption("A character's picture shows on screen whenever the story is about them.")
+        for i, c in enumerate(list(series.cast)):
+            with st.container(border=True):
+                col_pic, col_txt = st.columns([1, 3])
+                with col_pic:
+                    if c.get("picture") and Path(c["picture"]).exists():
+                        st.image(c["picture"], width=140)
+                    else:
+                        st.caption("No picture")
+                    pic_up = st.file_uploader("Picture", type=["png", "jpg", "jpeg", "webp"],
+                                              key=f"pic-{series.name}-{i}", label_visibility="collapsed")
+                with col_txt:
+                    c_name = st.text_input("Name", c["name"], key=f"cn-{series.name}-{i}")
+                    c_desc = st.text_area("Description (who they are, looks, how they act)",
+                                          c["description"], key=f"cd-{series.name}-{i}", height=90)
+                    b1, b2 = st.columns(2)
+                    if b1.button("💾 Save", key=f"cs-{series.name}-{i}"):
+                        pic = None
+                        if pic_up:
+                            pic = str(save_upload(pic_up, config.SERIES_DIR,
+                                                  f"{series.file.stem}-{i}-{Path(pic_up.name).name}"))
+                        series.set_character(c["name"], c_desc, pic,
+                                             c_name if c_name.strip() != c["name"] else None)
+                        series.save()
+                        st.rerun()
+                    if b2.button("🗑️ Delete", key=f"cdel-{series.name}-{i}"):
+                        series.remove_character(c["name"])
+                        series.save()
+                        st.rerun()
+        with st.expander("➕ Add a character", expanded=not series.cast):
+            n_name = st.text_input("Name", key=f"nn-{series.name}-{len(series.cast)}")
+            n_desc = st.text_area("Description", key=f"nd-{series.name}-{len(series.cast)}",
+                                  placeholder="Kind, thoughtful, very in love with Penelope. Curly dark hair.")
+            n_pic = st.file_uploader("Picture (optional)", type=["png", "jpg", "jpeg", "webp"],
+                                     key=f"np-{series.name}-{len(series.cast)}")
+            if st.button("Add character", key=f"na-{series.name}-{len(series.cast)}"):
+                if not n_name.strip():
+                    st.error("Give the character a name.")
+                elif series.get_character(n_name):
+                    st.error("There's already a character with that name.")
+                else:
+                    pic = ""
+                    if n_pic:
+                        pic = str(save_upload(n_pic, config.SERIES_DIR,
+                                              f"{series.file.stem}-{len(series.cast)}-{Path(n_pic.name).name}"))
+                    series.set_character(n_name, n_desc, pic)
+                    series.save()
+                    st.rerun()
+
+        if series.parts:
+            with st.expander("Story so far"):
+                for i, p in enumerate(series.parts, 1):
+                    st.markdown(f"**Part {i}:** {p[:250]}...")
+
+        st.subheader("Make a video")
+        idea = st.text_input("Idea for this part (optional)", placeholder="e.g. Jordan finds a text he wasn't supposed to see")
+        seconds = st.slider("Length (seconds)", 30, 150, int(settings.load()["story_seconds"]),
                             help="Over 60 seconds counts for TikTok Creator Rewards.")
         bgs = config.list_backgrounds()
         bg = st.selectbox("Background", [None] + bgs,
                           format_func=lambda p: "Moving colour background" if p is None else p.name)
         music_up = st.file_uploader("Background music (optional, quiet under the voice)", type=["mp3", "wav", "m4a"])
-        if st.button("🎙️ Make the next part", type="primary"):
+        c_go, c_sample = st.columns(2)
+        go = c_go.button("🎙️ Make the next part", type="primary")
+        sample = c_sample.button("👀 Quick 25-second sample (not saved as a part)")
+        if go or sample:
             if not config.has_claude_key():
                 st.error("AI stories need your Claude API key. Add it in the left sidebar.")
                 st.stop()
             status = st.status("Working...", expanded=True)
             try:
                 music = save_upload(music_up, config.WORK_DIR) if music_up else None
-                video, post, s = story.make_story_video(series, idea, seconds, bg, music, highlight,
-                                                        lambda m: status.write(m))
+                video, post, s = story.make_story_video(series, idea, 25 if sample else seconds, bg,
+                                                        music, highlight, lambda m: status.write(m),
+                                                        sample=sample)
                 status.update(label="Done!", state="complete")
                 st.subheader(s.title)
                 show_result(video, post)
             except Exception as e:
                 status.update(label="Something went wrong", state="error")
                 st.error(str(e))
+
+# ---------------- AI assistant ----------------
+with tab_ai:
+    st.header("🤖 Your AI assistant")
+    st.caption("Ask it to change things for you, e.g. \"make the captions bigger and green\", "
+               "\"add a character called Mia to Jordan & Penelope, she's Penelope's jealous best friend\", "
+               "\"make me a sample of the series\", or \"how do I get more views?\"")
+    if not config.has_claude_key():
+        st.warning("The assistant needs your Claude API key. Add it in the left sidebar.")
+    else:
+        hist = st.session_state.setdefault("ai_history", [])
+        log = st.session_state.setdefault("ai_log", [])
+        for role, text, vids in log:
+            with st.chat_message(role):
+                st.markdown(text)
+                for v in vids:
+                    if Path(v).exists():
+                        st.video(str(v))
+        if st.button("Clear chat", key="ai-clear") and log:
+            hist.clear(); log.clear(); st.rerun()
+        prompt = st.chat_input("Tell the assistant what you want...")
+        if prompt:
+            log.append(("user", prompt, []))
+            with st.chat_message("user"):
+                st.markdown(prompt)
+            with st.chat_message("assistant"):
+                status = st.status("Thinking...", expanded=False)
+                keep = len(hist)
+                try:
+                    reply, vids = assistant.chat(hist, prompt, lambda m: status.write(m))
+                    status.update(label="Done", state="complete")
+                except Exception as e:
+                    reply, vids = f"Something went wrong: {e}", []
+                    status.update(label="Error", state="error")
+                    del hist[keep:]  # drop the broken turn so the next message starts clean
+                st.markdown(reply)
+                for v in vids:
+                    st.video(str(v))
+            log.append(("assistant", reply, [str(v) for v in vids]))
+            st.rerun()
 
 # ---------------- library ----------------
 with tab_library:

@@ -11,7 +11,7 @@ from typing import Callable
 
 import numpy as np
 
-from . import captions, llm, render, transcribe
+from . import captions, llm, render, settings, transcribe
 from .config import OUTPUT_DIR, WORK_DIR, has_claude_key
 
 
@@ -125,6 +125,8 @@ def make_clips(
             caption_y=render.CAPTION_Y.get(layout, 1300), highlight=highlight_color,
             hook_y=120 if layout in ("split", "stream") else 260,
             corner_tag=watermark,
+            font_size=settings.load()["caption_size"],
+            max_words=settings.load()["words_per_caption"],
         )
         video = render.render_clip(source, start, end, out_dir / f"{name}.mp4", ass, layout,
                                    background, cam_corner, cam_size)

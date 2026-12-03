@@ -10,3 +10,4 @@ series/
 backgrounds/*
 !backgrounds/README.txt
 .DS_Store
+settings.json

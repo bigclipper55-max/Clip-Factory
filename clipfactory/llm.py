@@ -31,6 +31,8 @@ class HighlightList(BaseModel):
 
 class StoryScene(BaseModel):
     narration: str = Field(description="What the narrator says in this beat (1-3 sentences)")
+    focus: str = Field(description="Who this beat is mostly about: one character's name exactly "
+                                   "as in the character list, or 'both', or 'none'")
 
 
 class Story(BaseModel):

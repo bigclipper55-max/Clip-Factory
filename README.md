@@ -6,7 +6,7 @@ Turns long YouTube / Twitch videos into ready-to-post vertical clips for TikTok,
 
 - **Clipper:** paste a YouTube or Twitch link (VOD or clip) → it downloads the video, listens to it, has Claude pick the most viral moments, and cuts each into a 9:16 video with big TikTok-style captions and a hook at the top.
 - **4 layouts:** split-screen (clip on top, gameplay on the bottom), streamer (facecam on top, game on the bottom), blurred background, or zoomed full screen.
-- **AI story videos:** create a series with recurring characters. Each time you click, Claude writes the next part (it remembers earlier parts), a free AI voice reads it, and it gets put over gameplay with captions and a "PART 3" tag.
+- **AI story videos:** create a series with recurring characters, each with their own description and picture. Each time you click, Claude writes the next part (it remembers earlier parts), a free AI voice reads it, and it gets put over gameplay with captions and a "PART 3" tag.
 - **Ready to post:** every video comes with a `.txt` file holding the caption and hashtags to copy-paste.
 
 Everything runs on your own computer. The only paid part is Claude (a few cents per video).
@@ -50,8 +50,12 @@ In the app's left sidebar, upload a few gameplay videos (Minecraft parkour, Subw
 4. Each clip shows up with its caption and hashtags. Videos are saved in the `output` folder.
 
 **AI story video**
-1. Create a series: name, characters, vibe, voice, and optionally a character picture.
-2. Click **Make the next part**. Do it again tomorrow for part 2; it remembers the story.
+1. Create a series: name, vibe and narrator voice.
+2. Add characters, each with a description and an optional picture. Name the picture's character correctly: whenever a line is about them, their picture shows (with a slow zoom). Lines about two people show both.
+3. Click **Quick sample** to preview, or **Make the next part**. Do it again tomorrow for part 2; it remembers the story.
+
+**AI assistant tab**
+Just tell it what you want: "make the captions bigger and green", "add a character called Mia, Penelope's jealous best friend", "make me a sample", "how do I get more views?". It changes your settings, series and characters and can make sample videos. (It can't change the app's code.)
 
 **Caption accuracy:** "base" is fine for most videos. Use "small" if names or words come out wrong (slower).
 

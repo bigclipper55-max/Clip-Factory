@@ -77,6 +77,7 @@ def build_ass(
     font_size: int = 120,
     hook_y: int = 260,
     corner_tag: str = "",
+    max_words: int = 3,
 ) -> Path:
     """Write an .ass file.
     - words: word timings relative to the clip start
@@ -106,7 +107,7 @@ def build_ass(
             f"{{\\an2\\pos({WIDTH//2},{HEIGHT-120})}}{_clean(corner_tag)}"
         )
 
-    for group in group_words(words):
+    for group in group_words(words, max_words=max_words, max_chars=6 * max_words):
         g_start = group[0].start
         g_end = group[-1].end
         for i, w in enumerate(group):

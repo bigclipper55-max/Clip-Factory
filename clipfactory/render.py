@@ -132,6 +132,36 @@ def render_clip(
     return out
 
 
+Shot = tuple  # (start_seconds, end_seconds, [picture paths shown in that stretch])
+
+PIC_TOP = 470  # where character pictures start (below the hook)
+
+
+def _shot_filters(idx: int, pics: list[Path], t0: float, d: float, zoom: bool) -> tuple[list[str], list[str], int]:
+    """Inputs + filter lines for one shot. Returns (input args, filter strings ending in
+    labels to overlay, next input index). A single picture gets a slow zoom."""
+    args, parts = [], []
+    if len(pics) == 1:
+        w, h = 800, 1060
+        args += ["-loop", "1", "-framerate", str(FPS), "-t", f"{d:.3f}", "-i", _rel(pics[0])]
+        z = f"min(1+0.10*on/{max(1, int(d * FPS))},1.10)" if zoom else "1"
+        parts.append(
+            f"[{idx}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:(iw-{w})/2:0,"
+            f"zoompan=z='{z}':x='iw/2-(iw/zoom/2)':y='ih/3-(ih/zoom/3)':d=1:s={w}x{h}:fps={FPS},"
+            f"setpts=PTS+{t0:.3f}/TB[s{idx}]|(W-w)/2:{PIC_TOP}")
+        idx += 1
+    elif len(pics) >= 2:
+        w, h = 500, 760
+        for j, pic in enumerate(pics[:2]):
+            args += ["-loop", "1", "-framerate", str(FPS), "-t", f"{d:.3f}", "-i", _rel(pic)]
+            x = "30" if j == 0 else "W-w-30"
+            parts.append(
+                f"[{idx}:v]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h}:(iw-{w})/2:0,"
+                f"setsar=1,setpts=PTS+{t0:.3f}/TB[s{idx}]|{x}:{PIC_TOP + 120}")
+            idx += 1
+    return args, parts, idx
+
+
 def render_story(
     audio: Path,
     out: Path,
@@ -139,56 +169,58 @@ def render_story(
     background: Path | None = None,
     images: list[Path] | None = None,
     music: Path | None = None,
+    shots: list[Shot] | None = None,
+    zoom: bool = True,
 ) -> Path:
-    """Story video: gameplay (or a moving colour background) + optional character
-    picture + narration + captions."""
+    """Story video: gameplay (or a moving colour background) + character pictures
+    (switching per scene, with a slow zoom) + narration + captions.
+    shots: list of (start, end, [pictures]); if left out, all images show the whole time."""
     dur, _ = probe(audio)
     W, H = WIDTH, HEIGHT
     cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error"]
-    idx = 0
     if background is not None:
         bg_dur, _ = probe(background)
         bg_start = random.uniform(0, max(0.0, bg_dur - dur - 1)) if bg_dur > dur + 1 else 0
         cmd += ["-stream_loop", "-1", "-ss", f"{bg_start:.3f}", "-i", _rel(background)]
-        graph = _cover("0:v", W, H, "base")
+        graph = [_cover("0:v", W, H, "base")]
+        if images or shots:
+            graph[0] = graph[0][:-len("[base]")] + ",eq=brightness=-0.15[base]"  # dim so faces pop
     else:
         cmd += ["-f", "lavfi", "-i",
                 f"gradients=s={W}x{H}:c0=0x1d1b4f:c1=0x6a1b4d:x0=0:y0=0:x1={W}:y1={H}:speed=0.02:r={FPS}"]
-        graph = "[0:v]setsar=1[base]"
-    idx += 1
-    v_inputs = idx
+        graph = ["[0:v]setsar=1[base]"]
+    idx = 1
 
-    images = images or []
+    if shots is None and images:
+        shots = [(0.0, dur + 0.3, list(images))]
     base = "base"
-    if len(images) == 1:
-        cmd += ["-loop", "1", "-i", _rel(images[0])]
-        graph += (f";[{idx}:v]scale=820:820:force_original_aspect_ratio=decrease,"
-                  f"format=rgba[pic];[base][pic]overlay=(W-w)/2:500[base2]")
-        base = "base2"
-        idx += 1
-    elif len(images) >= 2:
-        # two characters side by side
-        cmd += ["-loop", "1", "-i", _rel(images[0]), "-loop", "1", "-i", _rel(images[1])]
-        graph += (f";[{idx}:v]scale=500:720:force_original_aspect_ratio=decrease,format=rgba[p1]"
-                  f";[{idx + 1}:v]scale=500:720:force_original_aspect_ratio=decrease,format=rgba[p2]"
-                  f";[base][p1]overlay=30:500[b1];[b1][p2]overlay=W-w-30:500[base2]")
-        base = "base2"
-        idx += 2
+    n = 0
+    for t0, t1, pics in shots or []:
+        d = max(0.1, t1 - t0)
+        args, parts, idx = _shot_filters(idx, pics, t0, d, zoom)
+        cmd += args
+        for part in parts:
+            chain, pos = part.split("|")
+            x, y = pos.split(":")
+            label = chain[chain.rindex("[") + 1:-1]
+            graph.append(chain)
+            graph.append(f"[{base}][{label}]overlay={x}:{y}:eof_action=pass[o{n}]")
+            base = f"o{n}"
+            n += 1
 
     cmd += ["-i", _rel(audio)]
     voice_idx = idx
     idx += 1
-    graph += f";[{base}]subtitles=filename='{_rel(ass)}':fontsdir='fonts',fps={FPS},format=yuv420p[v]"
+    graph.append(f"[{base}]subtitles=filename='{_rel(ass)}':fontsdir='fonts',fps={FPS},format=yuv420p[v]")
 
     if music is not None:
         cmd += ["-stream_loop", "-1", "-i", _rel(music)]
-        graph += (f";[{idx}:a]volume=0.12[m];[{voice_idx}:a][m]"
-                  f"amix=inputs=2:duration=first:dropout_transition=0[a]")
+        graph.append(f"[{idx}:a]volume=0.12[m];[{voice_idx}:a][m]"
+                     f"amix=inputs=2:duration=first:dropout_transition=0[a]")
         amap = "[a]"
     else:
         amap = f"{voice_idx}:a"
-    _ = v_inputs
-    cmd += ["-filter_complex", graph, "-map", "[v]", "-map", amap, "-t", f"{dur + 0.3:.3f}",
+    cmd += ["-filter_complex", ";".join(graph), "-map", "[v]", "-map", amap, "-t", f"{dur + 0.3:.3f}",
             "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
             "-c:a", "aac", "-b:a", "192k", "-ar", "44100",
             "-movflags", "+faststart", _rel(out)]

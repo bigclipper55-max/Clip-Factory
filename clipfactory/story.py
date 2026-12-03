@@ -35,8 +35,14 @@ class Series:
     characters: str
     style: str
     voice: str = "en-US-GuyNeural"
-    image: str = ""            # optional character picture (keeps the look consistent)
+    image: str = ""            # old single-picture field (still read)
     parts: list[str] = field(default_factory=list)  # short memory of each part
+    images: list[str] = field(default_factory=list)  # up to 2 character pictures
+
+    @property
+    def pictures(self) -> list[Path]:
+        paths = self.images or ([self.image] if self.image else [])
+        return [Path(p) for p in paths if p and Path(p).exists()][:2]
 
     @property
     def file(self) -> Path:
@@ -98,12 +104,12 @@ def make_story_video(
     dur, _ = render.probe(mp3)
 
     ass = captions.build_ass(words, WORK_DIR / f"{name}.ass", dur, hook=story.hook, hook_seconds=3.5,
-                             caption_y=1250 if series.image else 1000, highlight=highlight_color,
+                             caption_y=1300 if series.pictures else 1000, highlight=highlight_color,
                              corner_tag=f"PART {part}")
     say("Rendering the video...")
     out_dir = OUTPUT_DIR / "stories"
     video = render.render_story(mp3, out_dir / f"{name}.mp4", ass, background,
-                                Path(series.image) if series.image else None, music)
+                                series.pictures, music)
     tags = " ".join("#" + h.lstrip("#").replace(" ", "") for h in story.hashtags)
     post = out_dir / f"{name}.txt"
     post.write_text(

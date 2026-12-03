@@ -147,7 +147,12 @@ with tab_story:
     st.header("Make an AI story video (a series with the same characters)")
     all_series = story.list_series()
     names = ["➕ New series"] + [s.name for s in all_series]
-    pick = st.selectbox("Series", names)
+    # after creating a series, jump straight to it
+    if st.session_state.get("select_series") in names:
+        st.session_state["series_pick"] = st.session_state.pop("select_series")
+    if st.session_state.get("flash"):
+        st.success(st.session_state.pop("flash"))
+    pick = st.selectbox("Series", names, key="series_pick")
 
     if pick == "➕ New series":
         s_name = st.text_input("Series name", placeholder="e.g. My Weird Neighbor Gary")
@@ -156,24 +161,34 @@ with tab_story:
                                            "Me (narrator): 24, nosy, lives next door.")
         s_style = st.text_input("Genre / vibe", placeholder="funny mystery with a twist every part")
         s_voice_label = st.selectbox("Narrator voice", list(story.VOICES))
-        s_img = st.file_uploader("Character picture (optional, keeps the look the same every part)",
-                                 type=["png", "jpg", "jpeg", "webp"])
+        s_imgs = st.file_uploader("Character pictures (optional, up to 2, shown side by side "
+                                  "every part)", type=["png", "jpg", "jpeg", "webp"],
+                                  accept_multiple_files=True)
         if st.button("Create series"):
             if not (s_name and s_chars):
                 st.error("Give the series a name and at least one character.")
             else:
-                img_path = ""
-                if s_img:
-                    img_path = str(save_upload(s_img, config.SERIES_DIR))
-                story.Series(s_name, s_chars, s_style or "suspenseful story",
-                             story.VOICES[s_voice_label], img_path).save()
-                st.success("Series created! Pick it from the list above.")
+                paths = [str(save_upload(f, config.SERIES_DIR)) for f in (s_imgs or [])[:2]]
+                story.Series(s_name.strip(), s_chars, s_style or "suspenseful story",
+                             story.VOICES[s_voice_label], images=paths).save()
+                st.session_state["select_series"] = s_name.strip()
+                st.session_state["flash"] = f"Series '{s_name.strip()}' created! Now make part 1 below."
                 st.rerun()
     else:
         series = next(s for s in all_series if s.name == pick)
         st.caption(f"{len(series.parts)} part(s) made so far. Next is part {len(series.parts) + 1}.")
-        with st.expander("Characters and story so far"):
+        with st.expander("Characters, pictures and story so far"):
             st.write(series.characters)
+            if series.pictures:
+                st.image([str(p) for p in series.pictures], width=180)
+            new_imgs = st.file_uploader("Replace character pictures (up to 2)",
+                                        type=["png", "jpg", "jpeg", "webp"],
+                                        accept_multiple_files=True, key=f"imgs-{series.name}")
+            if new_imgs and st.button("Save pictures"):
+                series.images = [str(save_upload(f, config.SERIES_DIR)) for f in new_imgs[:2]]
+                series.image = ""
+                series.save()
+                st.rerun()
             for i, p in enumerate(series.parts, 1):
                 st.markdown(f"**Part {i}:** {p[:250]}...")
         idea = st.text_input("Idea for this part (optional)", placeholder="Gary finds out I've been watching")

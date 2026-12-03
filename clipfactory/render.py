@@ -137,7 +137,7 @@ def render_story(
     out: Path,
     ass: Path,
     background: Path | None = None,
-    image: Path | None = None,
+    images: list[Path] | None = None,
     music: Path | None = None,
 ) -> Path:
     """Story video: gameplay (or a moving colour background) + optional character
@@ -158,14 +158,22 @@ def render_story(
     idx += 1
     v_inputs = idx
 
-    if image is not None:
-        cmd += ["-loop", "1", "-i", _rel(image)]
+    images = images or []
+    base = "base"
+    if len(images) == 1:
+        cmd += ["-loop", "1", "-i", _rel(images[0])]
         graph += (f";[{idx}:v]scale=820:820:force_original_aspect_ratio=decrease,"
                   f"format=rgba[pic];[base][pic]overlay=(W-w)/2:420[base2]")
         base = "base2"
         idx += 1
-    else:
-        base = "base"
+    elif len(images) >= 2:
+        # two characters side by side
+        cmd += ["-loop", "1", "-i", _rel(images[0]), "-loop", "1", "-i", _rel(images[1])]
+        graph += (f";[{idx}:v]scale=500:720:force_original_aspect_ratio=decrease,format=rgba[p1]"
+                  f";[{idx + 1}:v]scale=500:720:force_original_aspect_ratio=decrease,format=rgba[p2]"
+                  f";[base][p1]overlay=30:420[b1];[b1][p2]overlay=W-w-30:420[base2]")
+        base = "base2"
+        idx += 2
 
     cmd += ["-i", _rel(audio)]
     voice_idx = idx

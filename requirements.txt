@@ -14,3 +14,4 @@ tokenizers
 huggingface-hub
 tqdm
 certifi
+requests

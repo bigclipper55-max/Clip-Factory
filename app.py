@@ -9,7 +9,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from clipfactory import analytics, assistant, autoclip, clipper, config, download, render, settings, story
+from clipfactory import analytics, assistant, autoclip, poster, clipper, config, download, render, settings, story
 
 st.set_page_config(page_title="Clip Factory", page_icon="🎬", layout="wide")
 
@@ -41,8 +41,14 @@ def show_result(video: Path, post_file: Path):
     with c2:
         st.text_area("Caption + hashtags (copy this into TikTok / Instagram)",
                      post_file.read_text(encoding="utf-8"), height=220, key=f"txt-{video}")
-        st.download_button("⬇️ Download video", video.read_bytes(), file_name=video.name,
+        b1, b2 = st.columns(2)
+        b1.download_button("⬇️ Download video", video.read_bytes(), file_name=video.name,
                            mime="video/mp4", key=f"dl-{video}")
+        queued = any(i["video"] == str(video) for i in poster.load())
+        if b2.button("✅ In posting queue" if queued else "📤 Add to posting queue",
+                     key=f"pq-{video}", disabled=queued):
+            poster.add(video, ai_generated="stories" in video.parts or "samples" in video.parts)
+            st.rerun()
         st.caption(f"Saved to: {video}")
 
 
@@ -95,9 +101,9 @@ with st.sidebar:
     if any(cfg[k] != v for k, v in new.items()):
         settings.save(**new)
 
-tab_clip, tab_auto, tab_story, tab_ai, tab_stats, tab_library, tab_help = st.tabs(
-    ["✂️ Clip a video", "⚡ Auto-clip", "📖 AI story video", "🤖 AI assistant", "📊 Analytics",
-     "📁 My videos", "❓ Help"])
+tab_clip, tab_auto, tab_story, tab_post, tab_ai, tab_stats, tab_library, tab_help = st.tabs(
+    ["✂️ Clip a video", "⚡ Auto-clip", "📖 AI story video", "📤 Posting", "🤖 AI assistant",
+     "📊 Analytics", "📁 My videos", "❓ Help"])
 
 # ---------------- clipping ----------------
 with tab_clip:
@@ -356,12 +362,94 @@ with tab_auto:
             else:
                 st.video(str(v))
             b1, b2 = st.columns(2)
-            if b1.button("✅ Keep (move to Ready)", key=f"ok-{v}"):
+            if b1.button("✅ Keep (adds it to the posting queue)", key=f"ok-{v}"):
                 autoclip.approve(v)
                 st.rerun()
             if b2.button("❌ Delete", key=f"no-{v}"):
                 autoclip.reject(v)
                 st.rerun()
+
+# ---------------- posting ----------------
+with tab_post:
+    st.header("📤 Auto-post to TikTok, Instagram and YouTube Shorts")
+    cfg = settings.load()
+    with st.expander("⚙️ Posting setup", expanded=not cfg.get("uploadpost_key")):
+        st.markdown(
+            "1. Sign up at **[upload-post.com](https://www.upload-post.com)** (free plan: 10 uploads a month).\n"
+            "2. In their dashboard, create a **profile** (e.g. `jakedylan`) and connect TikTok, Instagram "
+            "and YouTube to it.\n"
+            "3. Copy your **API key** from their dashboard and paste it below with the profile name.")
+        k = st.text_input("Upload-Post API key", value=cfg.get("uploadpost_key", ""), type="password")
+        u = st.text_input("Upload-Post profile name", value=cfg.get("uploadpost_user", ""))
+        plats = st.multiselect("Post to", list(poster.PLATFORMS), default=cfg.get("post_platforms"),
+                               format_func=lambda p: poster.PLATFORMS[p])
+        c1, c2, c3 = st.columns(3)
+        ppd = c1.slider("Posts per day", 1, 10, int(cfg["posts_per_day"]))
+        sh = c2.slider("First post around (hour)", 6, 20, int(cfg["post_start_hour"]))
+        eh = c3.slider("Last post before (hour)", sh + 1, 24, max(sh + 1, int(cfg["post_end_hour"])))
+        auto = st.toggle("🤖 Auto-approve: skip my review and schedule every new clip automatically",
+                         value=bool(cfg.get("auto_approve")))
+        if st.button("Save posting setup", type="primary"):
+            settings.save(uploadpost_key=k.strip(), uploadpost_user=u.strip(), post_platforms=plats,
+                          posts_per_day=ppd, post_start_hour=sh, post_end_hour=eh, auto_approve=auto)
+            st.success("Saved!")
+            st.rerun()
+
+    items = poster.load()
+    waiting = [i for i in items if i["status"] in ("waiting", "failed")]
+    upcoming = sorted([i for i in items if i["status"] == "scheduled"], key=lambda i: i["when"])
+    done = [i for i in items if i["status"] == "posted"]
+    m = st.columns(3)
+    m[0].metric("Waiting for you", len(waiting))
+    m[1].metric("Scheduled", len(upcoming))
+    m[2].metric("Posted", len(done))
+
+    st.subheader("Waiting to be scheduled")
+    if not waiting:
+        st.info("Nothing waiting. Click 'Add to posting queue' under any video, or keep clips "
+                "from the Auto-clip review queue.")
+    else:
+        if st.button(f"📅 Schedule all {len(waiting)} ({cfg['posts_per_day']} a day)", type="primary"):
+            with st.spinner("Uploading to Upload-Post..."):
+                errs = poster.schedule([i["id"] for i in waiting])
+            st.error(errs[0]) if errs else st.success("Scheduled!")
+            st.rerun()
+    for it in waiting:
+        with st.container(border=True):
+            c1, c2 = st.columns([1, 2])
+            v = Path(it["video"])
+            if v.exists():
+                c1.video(str(v))
+            with c2:
+                title = st.text_input("Title (YouTube)", it["title"], key=f"t-{it['id']}")
+                cap = st.text_area("Caption + hashtags", it["caption"], key=f"c-{it['id']}", height=120)
+                if (title, cap) != (it["title"], it["caption"]):
+                    poster.update(it["id"], title=title, caption=cap)
+                if it["status"] == "failed":
+                    st.error(it["error"])
+                b1, b2, b3 = st.columns(3)
+                if b1.button("📅 Schedule", key=f"s-{it['id']}"):
+                    errs = poster.schedule([it["id"]])
+                    st.error(errs[0]) if errs else None
+                    st.rerun()
+                if b2.button("🚀 Post now", key=f"n-{it['id']}"):
+                    errs = poster.schedule([it["id"]], now=True)
+                    st.error(errs[0]) if errs else None
+                    st.rerun()
+                if b3.button("🗑️ Remove", key=f"r-{it['id']}"):
+                    poster.remove(it["id"])
+                    st.rerun()
+
+    if upcoming:
+        st.subheader("Scheduled")
+        st.caption("Upload-Post posts these at the listed time, even if your computer is off. "
+                   "To cancel one, delete it in your Upload-Post dashboard.")
+        st.dataframe([{"When": i["when"].replace("T", " "), "Title": i["title"],
+                       "Video": Path(i["video"]).name} for i in upcoming], hide_index=True)
+    if done:
+        with st.expander(f"Posted ({len(done)})"):
+            st.dataframe([{"When": i["when"].replace("T", " "), "Title": i["title"]} for i in done],
+                         hide_index=True)
 
 # ---------------- AI assistant ----------------
 with tab_ai:

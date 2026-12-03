@@ -205,7 +205,12 @@ def run(say: Callable[[str], None] | None = None, whisper_size: str = "base") ->
                 _mark_seen(c["url"])
             except Exception as e:
                 say(f"⚠️ Skipped '{c['title']}': {e}")
-    say(f"✅ Auto-clip finished: {len(made)} new clip(s) waiting for review.")
+    if cfg.get("auto_approve") and made:
+        say("Auto-approve is on: sending the new clips to the posting queue...")
+        made = [approve(v) for v in made]
+        say(f"✅ Auto-clip finished: {len(made)} new clip(s) added to the posting queue.")
+    else:
+        say(f"✅ Auto-clip finished: {len(made)} new clip(s) waiting for review.")
     return made
 
 
@@ -215,13 +220,17 @@ def review_queue() -> list[Path]:
     return sorted(REVIEW_DIR.rglob("*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
 
 
-def approve(video: Path) -> Path:
+def approve(video: Path, queue_for_posting: bool = True) -> Path:
     READY_DIR.mkdir(parents=True, exist_ok=True)
     dest = READY_DIR / f"{video.parent.name}-{video.name}"
     shutil.move(str(video), dest)
     txt = video.with_suffix(".txt")
     if txt.exists():
         shutil.move(str(txt), dest.with_suffix(".txt"))
+    if queue_for_posting:
+        from . import poster
+
+        poster.add(dest)
     return dest
 
 

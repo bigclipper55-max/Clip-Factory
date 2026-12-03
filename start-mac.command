@@ -45,37 +45,27 @@ fi
 
 # ---------- 3. make a "Clip Factory" app on your Desktop and in Applications ----------
 make_mac_app() {
-  local dest="$1/Clip Factory.app"
-  [ -f "$dest/Contents/Resources/target" ] && [ "$(cat "$dest/Contents/Resources/target")" = "$APP_DIR" ] \
-    && [ "$dest/Contents/Resources/icon.icns" -nt "$APP_DIR/assets/icon.png" ] && return
-  mkdir -p "$dest/Contents/MacOS" "$dest/Contents/Resources"
-  echo "$APP_DIR" > "$dest/Contents/Resources/target"
-  cat > "$dest/Contents/MacOS/ClipFactory" <<LAUNCH
-#!/bin/bash
-open -a Terminal "$APP_DIR/start-mac.command"
-LAUNCH
-  chmod +x "$dest/Contents/MacOS/ClipFactory"
-  cat > "$dest/Contents/Info.plist" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>CFBundleName</key><string>Clip Factory</string>
-  <key>CFBundleDisplayName</key><string>Clip Factory</string>
-  <key>CFBundleIdentifier</key><string>local.clipfactory.launcher</string>
-  <key>CFBundleExecutable</key><string>ClipFactory</string>
-  <key>CFBundleIconFile</key><string>icon</string>
-  <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleVersion</key><string>1.0</string>
-</dict></plist>
-PLIST
+  # Builds a real little Mac app (AppleScript applet) that opens this launcher.
+  local dest="$1/Clip Factory.app" stamp="v2 $APP_DIR"
+  [ "$(cat "$dest/Contents/Resources/clipfactory.txt" 2>/dev/null)" = "$stamp" ] && return
+  command -v osacompile >/dev/null 2>&1 || return
+  rm -rf "$dest"
+  local script="$APP_DIR/start-mac.command"
+  osacompile -o "$dest" \
+    -e 'tell application "Terminal"' \
+    -e 'activate' \
+    -e "do script quoted form of \"$script\"" \
+    -e 'end tell' >/dev/null 2>&1 || { echo "(Couldn't create the Clip Factory app icon, that's OK.)"; return; }
   if [ -f "$APP_DIR/assets/icon.png" ]; then
-    local set; set=$(mktemp -d)/icon.iconset; mkdir -p "$set"
-    for sz in 16 32 64 128 256 512; do
+    local set; set="$(mktemp -d)/icon.iconset"; mkdir -p "$set"
+    for sz in 16 32 128 256 512; do
       sips -z $sz $sz "$APP_DIR/assets/icon.png" --out "$set/icon_${sz}x${sz}.png" >/dev/null 2>&1
       sips -z $((sz*2)) $((sz*2)) "$APP_DIR/assets/icon.png" --out "$set/icon_${sz}x${sz}@2x.png" >/dev/null 2>&1
     done
-    iconutil -c icns "$set" -o "$dest/Contents/Resources/icon.icns" 2>/dev/null
+    iconutil -c icns "$set" -o "$dest/Contents/Resources/applet.icns" >/dev/null 2>&1
   fi
+  echo "$stamp" > "$dest/Contents/Resources/clipfactory.txt"
+  codesign --force --deep --sign - "$dest" >/dev/null 2>&1
   touch "$dest"
 }
 if [ "$(uname)" = "Darwin" ]; then

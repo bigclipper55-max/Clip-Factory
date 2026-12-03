@@ -58,6 +58,46 @@ def loud_moments(video: Path, n: int, length: int) -> list[tuple[float, float]]:
     return sorted(picks)
 
 
+def _clean_plans(plans, duration: float, min_len: int, max_len: int):
+    """Fix or drop moments with impossible times."""
+    good = []
+    for h in plans:
+        start = max(0.0, float(h.start))
+        end = min(float(h.end), duration) if duration else float(h.end)
+        if end - start < 5:
+            end = min(duration or start + min_len, start + min_len)
+        if end - start > max_len * 1.5:
+            end = start + max_len
+        if duration and start >= duration - 3:
+            continue
+        if end - start >= 5:
+            h.start, h.end = start, end
+            good.append(h)
+    return good
+
+
+def _backup_plans(source, source_url, title, duration, n_clips, min_len, max_len, say):
+    """When Claude can't help: YouTube's 'most replayed' moments, then loudest moments."""
+    spans = []
+    if duration and duration <= max_len + 5:
+        spans = [(0.0, duration)]  # short video: use all of it
+    if not spans and source_url and ("youtube" in source_url or "youtu.be" in source_url):
+        try:
+            from .autoclip import hot_moments
+
+            say("Checking YouTube's 'most replayed' moments...")
+            spans, _ = hot_moments(source_url, n=n_clips, window=min(max_len, max(min_len, 45)))
+            spans = [(a, min(b, duration)) for a, b in spans if a < duration - 5]
+        except Exception:
+            spans = []
+    if not spans:
+        say("Picking the loudest, most hyped moments...")
+        spans = loud_moments(source, n_clips, max(min_len, min(max_len, 30)))
+    return [llm.Highlight(start=a, end=b, hook="WAIT FOR IT...", title=title, caption=f"{title} 😳",
+                          hashtags=["fyp", "viral", "clips", "funny"], why="Backup pick", score=0)
+            for a, b in spans]
+
+
 def _post_text(hook: str, caption: str, hashtags: list[str]) -> str:
     tags = " ".join("#" + h.lstrip("#").replace(" ", "") for h in hashtags)
     return f"{caption}\n\n{tags}\n\n---\nOn-screen hook: {hook}\n"
@@ -80,6 +120,7 @@ def make_clips(
     manual: list[tuple[float, float]] | None = None,
     out_dir: Path | None = None,
     progress: Callable[[str], None] | None = None,
+    source_url: str = "",
 ) -> list[ClipResult]:
     """Turn one long video into several ready-to-post vertical clips.
     manual: optional list of (start, end) seconds if you want to choose the moments yourself."""
@@ -101,15 +142,26 @@ def make_clips(
                 h = llm.Highlight(start=s, end=e, hook="WAIT FOR IT", title=title, caption=title,
                                   hashtags=["fyp", "viral", "clips"], why="Chosen by you", score=0)
             plans.append(h)
-    elif has_claude_key() and segments:
-        say("Claude is watching the transcript for the best moments...")
-        plans = llm.pick_highlights(full, title, n_clips, min_len, max_len, niche)
     else:
-        say("No Claude key (or no speech found): picking the loudest moments instead...")
-        for s, e in loud_moments(source, n_clips, max(min_len, min(max_len, 30))):
-            plans.append(llm.Highlight(start=s, end=e, hook="WAIT FOR IT...", title=title,
-                                       caption=f"{title} 😳", hashtags=["fyp", "viral", "clips", "funny"],
-                                       why="Loudest moment", score=0))
+        duration, _ = render.probe(source)
+        n_words = sum(len(seg.words) for seg in segments)
+        say(f"Video is {duration / 60:.1f} min long; heard {n_words} spoken words.")
+        if has_claude_key() and n_words >= 15:
+            say("Claude is reading the transcript for the best moments...")
+            try:
+                plans = llm.pick_highlights(full, title, n_clips, min_len, max_len, niche)
+            except Exception as e:
+                say(f"⚠️ Claude couldn't pick moments ({e}). Using a backup method.")
+                if "authentication" in str(e).lower():
+                    raise
+            plans = _clean_plans(plans, duration, min_len, max_len)
+            if not plans:
+                say("Claude didn't return usable moments, using a backup method.")
+        if not plans:
+            plans = _backup_plans(source, source_url, title, duration, n_clips, min_len, max_len, say)
+        if not plans:
+            raise RuntimeError("Couldn't find any moments to clip in this video. "
+                               "Try 'Pick the moments myself' with times like 1:05 - 1:45.")
 
     # 2. render each clip
     stamp = datetime.now().strftime("%Y%m%d-%H%M")

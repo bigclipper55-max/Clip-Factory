@@ -55,6 +55,13 @@ def source_kind(url: str) -> str:
     return "other"
 
 
+def is_single_video(url: str) -> bool:
+    """A link to one video (not a whole channel)."""
+    u = url.lower()
+    return any(k in u for k in ("watch?v=", "youtu.be/", "/shorts/", "/live/", "/clip/",
+                                "clips.twitch.tv", "/videos/"))
+
+
 def _twitch_user(url: str) -> str:
     return url.rstrip("/").split("twitch.tv/")[-1].split("/")[0].split("?")[0]
 
@@ -64,7 +71,16 @@ def find_candidates(source: dict, per_source: int, days: int, say: Callable[[str
     url = source["url"].strip()
     kind = source_kind(url)
     found: list[dict] = []
-    if kind == "twitch":
+    if is_single_video(url):
+        say(f"That's a single video link, clipping it directly.")
+        with _ydl() as ydl:
+            info = ydl.extract_info(url, download=False)
+        found.append({"url": info.get("webpage_url") or url, "title": info.get("title") or "Video",
+                      "views": info.get("view_count") or 0,
+                      "kind": "twitch_clip" if "twitch" in url.lower() and (info.get("duration") or 0) <= 90
+                      else ("youtube" if kind == "youtube" else "single"),
+                      "duration": info.get("duration") or 0})
+    elif kind == "twitch":
         user = _twitch_user(url)
         rng = "24hr" if days <= 1 else "7d" if days <= 7 else "30d"
         say(f"Looking at {user}'s top Twitch clips ({rng})...")

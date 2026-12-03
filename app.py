@@ -161,7 +161,7 @@ with tab_clip:
             results = clipper.make_clips(
                 source, title or source.stem, n_clips, min_len, max_len, layout, bg_choice,
                 niche, whisper_size, highlight, watermark, cam_corner, cam_size,
-                manual or None, say)
+                manual or None, progress=say, source_url=url if (url and not (dl_start or dl_end)) else "")
             status.update(label=f"Done! {len(results)} clips ready", state="complete")
             for r in results:
                 st.subheader(r.hook)

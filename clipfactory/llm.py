@@ -94,7 +94,9 @@ Here is the timestamped transcript (seconds):
 
 Pick the {n_clips} best moments to turn into vertical short clips.
 Each clip must be between {min_len} and {max_len} seconds long and must not overlap
-with another. Use the timestamps from the transcript. Rank best first."""
+with another. Use the timestamps from the transcript (seconds from the start of the video).
+Always return {n_clips} clips: if nothing is amazing, still pick the most interesting moments.
+Only return fewer if the whole video is too short. Rank best first."""
     result = _ask(prompt, HighlightList, CLIP_SYSTEM)
     return result.clips[:n_clips]
 

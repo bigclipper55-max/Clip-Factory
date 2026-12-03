@@ -512,18 +512,45 @@ with tab_stats:
 
 # ---------------- library ----------------
 with tab_library:
+    from clipfactory import library
+
     st.header("Your finished videos")
     vids = sorted(set(config.OUTPUT_DIR.rglob("*.mp4")), key=lambda p: p.stat().st_mtime, reverse=True)
+    todo = [v for v in vids if not library.is_uploaded(v)]
+    done = [v for v in vids if library.is_uploaded(v)]
     if not vids:
         st.info("Nothing yet. Make some clips first!")
-    st.caption(f"All videos are in: {config.OUTPUT_DIR}")
-    for v in vids[:30]:
-        txt = v.with_suffix(".txt")
-        with st.expander(f"{v.parent.name} / {v.name}"):
+    st.caption(f"All videos are in: {config.OUTPUT_DIR}. Tick \"I uploaded this\" and the video "
+               f"moves to the \"uploaded\" folder there.")
+
+    def _toggle(video: Path, uploaded: bool):
+        try:
+            (library.mark_uploaded if uploaded else library.unmark_uploaded)(video)
+        except Exception as e:
+            st.session_state["lib_error"] = friendly(e)
+
+    if st.session_state.get("lib_error"):
+        st.error(st.session_state.pop("lib_error"))
+
+    def _row(v: Path, uploaded: bool):
+        c1, c2 = st.columns([1, 4])
+        c1.checkbox("I uploaded this", value=uploaded, key=f"up-{uploaded}-{v}",
+                    on_change=_toggle, args=(v, not uploaded))
+        with c2.expander(f"{v.parent.name} / {v.name}"):
+            txt = v.with_suffix(".txt")
             if txt.exists():
                 show_result(v, txt, "library")
             else:
                 st.video(str(v))
+
+    st.subheader(f"Not uploaded yet ({len(todo)})")
+    for v in todo[:40]:
+        _row(v, False)
+    if done:
+        st.subheader(f"Uploaded ({len(done)})")
+        st.caption("Untick a video to move it back.")
+        for v in done[:40]:
+            _row(v, True)
 
 # ---------------- help ----------------
 with tab_help:

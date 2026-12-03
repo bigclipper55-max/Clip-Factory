@@ -37,10 +37,15 @@ update_app() {
 }
 update_app
 
-# ---------- 2. already running? just open it ----------
-if curl -fs -o /dev/null http://localhost:8501/_stcore/health; then
-  echo "Clip Factory is already running, opening it..."
-  open "http://localhost:8501"; sleep 1; exit 0
+# ---------- 2. already running? ----------
+OLD_PID=$(lsof -ti tcp:8501 -sTCP:LISTEN 2>/dev/null | head -1)
+if [ -n "$OLD_PID" ]; then
+  if ps -o command= -p "$OLD_PID" | grep -qF "$APP_DIR" && curl -fs -o /dev/null http://localhost:8501/_stcore/health; then
+    echo "Clip Factory is already running, opening it..."
+    open "http://localhost:8501"; sleep 1; exit 0
+  fi
+  echo "Closing an old copy of Clip Factory that was still running..."
+  kill "$OLD_PID" 2>/dev/null; sleep 2; kill -9 "$OLD_PID" 2>/dev/null
 fi
 
 # ---------- 3. make a "Clip Factory" app on your Desktop and in Applications ----------

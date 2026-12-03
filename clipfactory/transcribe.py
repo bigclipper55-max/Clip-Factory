@@ -57,16 +57,26 @@ def _load_wav(path: Path):
     return data.astype(np.float32) / 32768.0
 
 
-@lru_cache(maxsize=2)
-def _model(size: str):
+def _devices() -> list[str]:
+    """Fastest first: Apple's GPU (newer ctranslate2), Nvidia GPU, then CPU."""
+    import platform
+
+    out = []
+    if platform.system() == "Darwin" and platform.machine() == "arm64":
+        out.append("mps")
+    out += ["auto", "cpu"]
+    return out
+
+
+@lru_cache(maxsize=4)
+def _model(size: str, device: str):
     _prepare_imports()
+    import os
+
     from faster_whisper import WhisperModel
 
-    # int8 on CPU works on any laptop; uses the GPU automatically if CUDA exists
-    try:
-        return WhisperModel(size, device="auto", compute_type="int8")
-    except Exception:
-        return WhisperModel(size, device="cpu", compute_type="int8")
+    kw = {"cpu_threads": os.cpu_count() or 4} if device in ("cpu", "auto") else {}
+    return WhisperModel(size, device=device, compute_type="int8" if device != "mps" else "default", **kw)
 
 
 def extract_audio(video: Path, out: Path | None = None) -> Path:
@@ -87,20 +97,48 @@ def transcribe(
     """Transcribe a video or audio file. model_size: tiny / base / small / medium.
     Bigger = more accurate but slower. 'base' is a good start on a laptop."""
     say = progress or (lambda _m: None)
-    say(f"Loading speech model ({model_size}), first time downloads it...")
-    model = _model(model_size)
+    import time
+
+    def tell(msg: str):
+        print(msg, flush=True)  # also show it in Terminal
+        say(msg)
+
+    tell(f"Loading speech model ({model_size}), first time downloads it...")
     audio = extract_audio(media)  # always 16 kHz mono wav
-    say("Transcribing speech...")
-    # vad_filter skips silence; it needs the optional onnxruntime package
-    segs_iter, info = model.transcribe(_load_wav(audio), word_timestamps=True,
-                                       vad_filter=_has("onnxruntime"))
-    segments: list[Segment] = []
-    for s in segs_iter:
-        words = [Word(w.start, w.end, w.word.strip()) for w in (s.words or []) if w.word.strip()]
-        segments.append(Segment(s.start, s.end, s.text.strip(), words))
-        if info.duration:
-            say(f"Transcribing speech... {min(100, int(s.end / info.duration * 100))}%")
-    return segments
+    wav = _load_wav(audio)
+    total = len(wav) / 16000
+    last_err: Exception | None = None
+    for device in _devices():
+        try:
+            model = _model(model_size, device)
+        except Exception as e:
+            last_err = e
+            continue
+        tell(f"Transcribing {total / 60:.0f} min of speech"
+             f"{' on the Mac GPU' if device == 'mps' else ''}... (long videos take a few minutes)")
+        t0, shown = time.time(), -10
+        try:
+            # vad_filter skips silence; it needs the optional onnxruntime package
+            segs_iter, info = model.transcribe(wav, word_timestamps=True,
+                                               vad_filter=_has("onnxruntime"))
+            segments: list[Segment] = []
+            for s in segs_iter:
+                words = [Word(w.start, w.end, w.word.strip()) for w in (s.words or []) if w.word.strip()]
+                segments.append(Segment(s.start, s.end, s.text.strip(), words))
+                pct = min(100, int(s.end / (info.duration or total or 1) * 100))
+                if pct >= shown + 10:  # update every 10%
+                    shown = pct
+                    spent = time.time() - t0
+                    left = spent / max(pct, 1) * (100 - pct)
+                    tell(f"Transcribing speech... {pct}% (about {max(1, round(left / 60))} min left)")
+            tell("Transcribing speech... 100%")
+            return segments
+        except Exception as e:
+            last_err = e
+            if device == "cpu":
+                raise
+            tell("That speed-up didn't work on this computer, trying the normal way...")
+    raise RuntimeError(f"Couldn't load the speech model: {last_err}")
 
 
 def words_between(segments: list[Segment], start: float, end: float) -> list[Word]:

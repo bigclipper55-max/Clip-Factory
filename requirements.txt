@@ -1,7 +1,7 @@
 # Core packages (have ready-made installers for Mac, Windows and Linux).
 # faster-whisper, av and onnxruntime are installed separately by the start
 # scripts, because they don't have installers for every Mac.
-streamlit>=1.40
+streamlit>=1.43
 yt-dlp
 anthropic>=2.16
 edge-tts>=7.0

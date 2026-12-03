@@ -42,7 +42,7 @@ def show_result(video: Path, post_file: Path):
         st.text_area("Caption + hashtags (copy this into TikTok / Instagram)",
                      post_file.read_text(encoding="utf-8"), height=220, key=f"txt-{video}")
         st.download_button("⬇️ Download video", video.read_bytes(), file_name=video.name,
-                           mime="video/mp4", key=f"dl-{video}")
+                           mime="video/mp4", key=f"dl-{video}", on_click="ignore")
         st.caption(f"Saved to: {video}")
 
 
@@ -163,15 +163,22 @@ with tab_clip:
                 niche, whisper_size, highlight, watermark, cam_corner, cam_size,
                 manual or None, progress=say, source_url=url if (url and not (dl_start or dl_end)) else "")
             status.update(label=f"Done! {len(results)} clips ready", state="complete")
-            for r in results:
-                st.subheader(r.hook)
-                if r.why:
-                    st.caption(f"Why: {r.why}  ·  {r.start:.0f}s to {r.end:.0f}s")
-                show_result(r.video, r.post_file)
-                st.divider()
+            st.session_state["last_clips"] = results
         except Exception as e:  # show beginners a readable error
             status.update(label="Something went wrong", state="error")
             st.error(friendly(e))
+
+    # keep showing the latest clips even after the page refreshes (e.g. after a download)
+    last = [r for r in st.session_state.get("last_clips", []) if r.video.exists()]
+    if last:
+        st.success(f"Your {len(last)} newest clip(s) are below. They're also saved on the 📁 My videos tab "
+                   f"and in the folder {last[0].video.parent}")
+        for r in last:
+            st.subheader(r.hook)
+            if r.why:
+                st.caption(f"Why: {r.why}  ·  {r.start:.0f}s to {r.end:.0f}s")
+            show_result(r.video, r.post_file)
+            st.divider()
 
 # ---------------- AI stories ----------------
 with tab_story:

@@ -7,13 +7,37 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
-load_dotenv(ROOT / ".env")
 
-OUTPUT_DIR = ROOT / "output"          # finished, ready-to-post videos land here
-DOWNLOADS_DIR = ROOT / "downloads"    # raw videos pulled from YouTube / Twitch
-BACKGROUNDS_DIR = ROOT / "backgrounds"  # gameplay loops for split-screen + stories
-SERIES_DIR = ROOT / "series"          # saved AI story characters / series
-WORK_DIR = ROOT / ".work"             # temp files
+# Your stuff lives OUTSIDE the app folder so app updates never touch it:
+# API key, series, characters, settings, backgrounds and finished videos.
+DATA_DIR = Path(os.getenv("CLIPFACTORY_DATA") or (Path.home() / "ClipFactoryData"))
+DATA_DIR.mkdir(exist_ok=True)
+
+OUTPUT_DIR = DATA_DIR / "output"            # finished, ready-to-post videos land here
+DOWNLOADS_DIR = DATA_DIR / "downloads"      # raw videos pulled from YouTube / Twitch
+BACKGROUNDS_DIR = DATA_DIR / "backgrounds"  # gameplay loops for split-screen + stories
+SERIES_DIR = DATA_DIR / "series"            # saved AI story series and character pictures
+WORK_DIR = ROOT / ".work"                   # temp files (kept in the app folder for ffmpeg)
+ENV_FILE = DATA_DIR / ".env"                # your Claude API key
+
+
+def _migrate_old_layout():
+    """Older versions kept everything inside the app folder. Copy it over once."""
+    import shutil
+
+    for name in ("series", "backgrounds", "output", "downloads"):
+        old, new = ROOT / name, DATA_DIR / name
+        if old.is_dir() and any(p.name != "README.txt" for p in old.iterdir()) and not new.exists():
+            shutil.copytree(old, new)
+    for name, new in ((".env", ENV_FILE), ("settings.json", DATA_DIR / "settings.json")):
+        old = ROOT / name
+        if old.exists() and not new.exists():
+            shutil.copy2(old, new)
+
+
+_migrate_old_layout()
+load_dotenv(ENV_FILE)
+load_dotenv(ROOT / ".env")  # older location, if present
 
 for _d in (OUTPUT_DIR, DOWNLOADS_DIR, BACKGROUNDS_DIR, SERIES_DIR, WORK_DIR):
     _d.mkdir(exist_ok=True)

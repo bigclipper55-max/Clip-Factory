@@ -13,3 +13,4 @@ ctranslate2>=4.0
 tokenizers
 huggingface-hub
 tqdm
+certifi

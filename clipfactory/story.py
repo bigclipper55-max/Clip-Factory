@@ -100,7 +100,13 @@ def list_series() -> list[Series]:
     out = []
     for f in sorted(SERIES_DIR.glob("*.json")):
         try:
-            out.append(Series(**json.loads(f.read_text(encoding="utf-8"))))
+            ser = Series(**json.loads(f.read_text(encoding="utf-8")))
+            for c in ser.cast:  # pictures moved by an update: look next to the series file
+                if c.get("picture") and not Path(c["picture"]).exists():
+                    moved = SERIES_DIR / Path(c["picture"]).name
+                    if moved.exists():
+                        c["picture"] = str(moved)
+            out.append(ser)
         except Exception:
             pass
     return out

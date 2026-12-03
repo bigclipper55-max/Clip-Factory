@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import json
 
-from .config import ROOT
+from .config import DATA_DIR
 
-FILE = ROOT / "settings.json"
+FILE = DATA_DIR / "settings.json"
 
 DEFAULTS = {
     "handle": "",              # shown small at the bottom of clips
@@ -15,9 +15,15 @@ DEFAULTS = {
     "words_per_caption": 3,    # words on screen at once (1-5)
     "zoom": True,              # slow zoom on character pictures in stories
     "story_seconds": 65,       # default story length
+    "sheet_link": "",          # Google Sheets tracker for the Analytics page
+    "watchlist": [],           # auto-clipper sources: [{"url", "niche", "creator"}]
+    "auto_per_source": 2,      # how many popular videos/clips to take per source each run
+    "auto_days": 7,
+    "auto_layout": "blur",     # layout for auto clips: split / stream / blur / fill            # only look at videos from the last N days
 }
 
-LIMITS = {"caption_size": (70, 170), "words_per_caption": (1, 5), "story_seconds": (20, 180)}
+LIMITS = {"caption_size": (70, 170), "words_per_caption": (1, 5), "story_seconds": (20, 180),
+          "auto_per_source": (1, 10), "auto_days": (1, 60)}
 COLORS = ("yellow", "green", "white")
 
 

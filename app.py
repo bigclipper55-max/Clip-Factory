@@ -9,7 +9,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from clipfactory import assistant, clipper, config, download, render, settings, story
+from clipfactory import analytics, assistant, autoclip, clipper, config, download, render, settings, story
 
 st.set_page_config(page_title="Clip Factory", page_icon="🎬", layout="wide")
 
@@ -46,7 +46,7 @@ with st.sidebar:
                    "moments instead of the smartest ones, and AI stories need the key.")
         key = st.text_input("Paste your Anthropic API key", type="password")
         if key and st.button("Save key"):
-            env = config.ROOT / ".env"
+            env = config.ENV_FILE
             lines = [l for l in env.read_text().splitlines() if not l.startswith("ANTHROPIC_API_KEY")] if env.exists() else []
             lines.append(f"ANTHROPIC_API_KEY={key.strip()}")
             env.write_text("\n".join(lines) + "\n")
@@ -76,8 +76,9 @@ with st.sidebar:
     if any(cfg[k] != v for k, v in new.items()):
         settings.save(**new)
 
-tab_clip, tab_story, tab_ai, tab_library, tab_help = st.tabs(
-    ["✂️ Clip a video", "📖 AI story video", "🤖 AI assistant", "📁 My videos", "❓ Help"])
+tab_clip, tab_auto, tab_story, tab_ai, tab_stats, tab_library, tab_help = st.tabs(
+    ["✂️ Clip a video", "⚡ Auto-clip", "📖 AI story video", "🤖 AI assistant", "📊 Analytics",
+     "📁 My videos", "❓ Help"])
 
 # ---------------- clipping ----------------
 with tab_clip:
@@ -273,6 +274,76 @@ with tab_story:
                 status.update(label="Something went wrong", state="error")
                 st.error(str(e))
 
+# ---------------- auto-clip ----------------
+with tab_auto:
+    st.header("⚡ Auto-clip: let the app find and clip popular videos")
+    st.caption("Add streamers or channels you clip. Each run looks at their most popular recent "
+               "videos (YouTube) or top clips of the week (Twitch), cuts the best moments, and puts "
+               "the clips in a review queue below. Nothing is posted for you.")
+    cfg = settings.load()
+    watch = list(cfg.get("watchlist") or [])
+
+    st.subheader("Watchlist")
+    for i, w in enumerate(watch):
+        c1, c2, c3, c4 = st.columns([2, 3, 2, 1])
+        c1.write(f"**{w.get('creator') or '?'}**")
+        c2.caption(w["url"])
+        c3.caption(w.get("niche", ""))
+        if c4.button("🗑️", key=f"wdel-{i}", help="Remove"):
+            watch.pop(i)
+            settings.save(watchlist=watch)
+            st.rerun()
+    with st.expander("➕ Add a streamer or channel", expanded=not watch):
+        w_creator = st.text_input("Name", placeholder="Kai Cenat", key=f"wc-{len(watch)}")
+        w_url = st.text_input("Their YouTube channel or Twitch link",
+                              placeholder="https://www.twitch.tv/kaicenat  or  https://www.youtube.com/@KaiCenat",
+                              key=f"wu-{len(watch)}")
+        w_niche = st.selectbox("Niche", ["streamer clips", "podcast / money clips", "gaming", "sports",
+                                         "comedy", "motivation", "other"], key=f"wn-{len(watch)}")
+        if st.button("Add to watchlist"):
+            if autoclip.source_kind(w_url) == "other":
+                st.error("Paste a YouTube channel link or a Twitch channel link.")
+            else:
+                watch.append({"creator": w_creator.strip() or w_url, "url": w_url.strip(), "niche": w_niche})
+                settings.save(watchlist=watch)
+                st.rerun()
+
+    c1, c2, c3 = st.columns(3)
+    per = c1.slider("Videos/clips per streamer each run", 1, 5, int(cfg["auto_per_source"]))
+    days = c2.slider("Only from the last ... days", 1, 30, int(cfg["auto_days"]))
+    lay = c3.selectbox("Layout", list(render.LAYOUTS), index=list(render.LAYOUTS).index(cfg["auto_layout"]),
+                       format_func=lambda k: render.LAYOUTS[k].split(":")[0])
+    if (per, days, lay) != (cfg["auto_per_source"], cfg["auto_days"], cfg["auto_layout"]):
+        settings.save(auto_per_source=per, auto_days=days, auto_layout=lay)
+    if st.button("⚡ Find and clip now", type="primary", disabled=not watch):
+        status = st.status("Auto-clipping... this can take a while", expanded=True)
+        try:
+            new = autoclip.run(lambda m: status.write(m))
+            status.update(label=f"Done: {len(new)} new clip(s) to review", state="complete")
+        except Exception as e:
+            status.update(label="Something went wrong", state="error")
+            st.error(str(e))
+    st.caption("Already-clipped videos are remembered, so running it again only grabs new ones.")
+
+    st.subheader("Review queue")
+    queue = autoclip.review_queue()
+    if not queue:
+        st.info("No clips waiting. Run the auto-clipper above.")
+    for v in queue[:20]:
+        with st.container(border=True):
+            txt = v.with_suffix(".txt")
+            if txt.exists():
+                show_result(v, txt)
+            else:
+                st.video(str(v))
+            b1, b2 = st.columns(2)
+            if b1.button("✅ Keep (move to Ready)", key=f"ok-{v}"):
+                autoclip.approve(v)
+                st.rerun()
+            if b2.button("❌ Delete", key=f"no-{v}"):
+                autoclip.reject(v)
+                st.rerun()
+
 # ---------------- AI assistant ----------------
 with tab_ai:
     st.header("🤖 Your AI assistant")
@@ -312,6 +383,85 @@ with tab_ai:
                     st.video(str(v))
             log.append(("assistant", reply, [str(v) for v in vids]))
             st.rerun()
+
+# ---------------- analytics ----------------
+with tab_stats:
+    st.header("📊 Analytics and earnings")
+    link = st.text_input("Link to your Tracker Google Sheet", value=settings.load().get("sheet_link", ""),
+                         help="In Google Sheets: Share → General access → 'Anyone with the link' (Viewer).")
+    if link != settings.load().get("sheet_link", ""):
+        settings.save(sheet_link=link.strip())
+    if not link:
+        st.info("Paste the link to your Tracker sheet above. Then in Google Sheets click **Share**, "
+                "set **General access** to **Anyone with the link** (Viewer) so the app can read it.")
+    else:
+        if st.button("🔄 Refresh"):
+            st.cache_data.clear()
+
+        @st.cache_data(ttl=600, show_spinner="Reading your tracker...")
+        def _load(l):
+            return analytics.load_posts(l), analytics.load_earnings(l)
+
+        try:
+            posts, earn = _load(link)
+        except Exception as e:
+            st.error(str(e))
+            st.stop()
+
+        total_earned = float(earn["Earned ($)"].sum()) if "Earned ($)" in earn else 0.0
+        unpaid = float(earn.loc[~earn["Paid out"], "Earned ($)"].sum()) if "Paid out" in earn and len(earn) else 0.0
+        m = st.columns(4)
+        m[0].metric("Total earned", f"${total_earned:,.2f}")
+        m[1].metric("Waiting to be paid", f"${unpaid:,.2f}")
+        m[2].metric("Total views", f"{int(posts['Views'].sum()) if 'Views' in posts else 0:,}")
+        m[3].metric("Posts", f"{len(posts):,}")
+
+        if posts.empty:
+            st.info("No posts in your Post log yet. Once posts are logged, stats show here.")
+        else:
+            st.subheader("By account")
+            by = posts.groupby("Platform").agg(Posts=("Views", "size"), Views=("Views", "sum"),
+                                               Likes=("Likes", "sum"),
+                                               Followers=("Followers gained", "sum")).reset_index()
+            by["Avg views per post"] = (by["Views"] / by["Posts"]).round(0)
+            cols = st.columns(max(1, len(by)))
+            for col, (_, r) in zip(cols, by.iterrows()):
+                with col.container(border=True):
+                    st.markdown(f"**{r['Platform']}**")
+                    st.metric("Views", f"{int(r['Views']):,}")
+                    st.caption(f"{int(r['Posts'])} posts · {int(r['Avg views per post']):,} avg views · "
+                               f"+{int(r['Followers']):,} followers")
+
+            if "Week" in posts:
+                st.subheader("Views per week")
+                weekly = posts.groupby("Week")["Views"].sum()
+                weekly.index = weekly.index.strftime("%Y-%m-%d")
+                st.bar_chart(weekly, y_label="Views", x_label="Week starting")
+
+            st.subheader("Top 10 posts")
+            show = [c for c in ["Date posted", "Platform", "Creator", "Hook", "Views", "Likes",
+                                "Followers gained", "Post link"] if c in posts]
+            st.dataframe(posts.sort_values("Views", ascending=False)[show].head(10), hide_index=True,
+                         column_config={"Post link": st.column_config.LinkColumn("Link"),
+                                        "Date posted": st.column_config.DateColumn("Date")})
+            if "Niche" in posts:
+                st.subheader("What's working (by niche)")
+                niche = posts.groupby("Niche").agg(Posts=("Views", "size"), Views=("Views", "sum")).reset_index()
+                niche["Avg views per post"] = (niche["Views"] / niche["Posts"]).round(0)
+                st.dataframe(niche.sort_values("Avg views per post", ascending=False), hide_index=True)
+
+        st.subheader("Earnings")
+        if earn.empty:
+            st.info("No earnings yet. Log campaign payouts in the Campaign earnings tab.")
+        else:
+            if "Week" in earn:
+                wk = earn.groupby("Week")["Earned ($)"].sum()
+                wk.index = wk.index.strftime("%Y-%m-%d")
+                st.bar_chart(wk, y_label="Earned ($)", x_label="Week starting")
+            camp = earn.groupby("Campaign").agg(Earned=("Earned ($)", "sum"),
+                                                Views=("Views counted", "sum")).reset_index()
+            st.dataframe(camp.sort_values("Earned", ascending=False), hide_index=True,
+                         column_config={"Earned": st.column_config.NumberColumn("Earned ($)", format="$%.2f")})
 
 # ---------------- library ----------------
 with tab_library:

@@ -78,6 +78,7 @@ def make_clips(
     cam_corner: str = "top-left",
     cam_size: float = 0.3,
     manual: list[tuple[float, float]] | None = None,
+    out_dir: Path | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> list[ClipResult]:
     """Turn one long video into several ready-to-post vertical clips.
@@ -112,7 +113,7 @@ def make_clips(
 
     # 2. render each clip
     stamp = datetime.now().strftime("%Y%m%d-%H%M")
-    out_dir = OUTPUT_DIR / f"{stamp}-{slug(title, 30)}"
+    out_dir = out_dir or OUTPUT_DIR / f"{stamp}-{slug(title, 30)}"
     out_dir.mkdir(parents=True, exist_ok=True)
     results = []
     for i, h in enumerate(plans, 1):
@@ -120,6 +121,10 @@ def make_clips(
         start, end = max(0.0, h.start), max(h.start + 1, h.end)
         words = transcribe.words_between(segments, start, end)
         name = f"{i:02d}-{slug(h.hook or h.title)}"
+        n = 2
+        while (out_dir / f"{name}.mp4").exists():
+            name = f"{i:02d}-{slug(h.hook or h.title)}-{n}"
+            n += 1
         ass = captions.build_ass(
             words, WORK_DIR / f"{name}.ass", end - start, hook=h.hook,
             caption_y=render.CAPTION_Y.get(layout, 1300), highlight=highlight_color,

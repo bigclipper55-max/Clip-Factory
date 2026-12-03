@@ -1,0 +1,12 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.pyc
+.work/
+downloads/
+output/
+series/
+backgrounds/*
+!backgrounds/README.txt
+.DS_Store

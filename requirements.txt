@@ -1,0 +1,9 @@
+streamlit>=1.40
+yt-dlp>=2025.1.1
+faster-whisper>=1.1
+anthropic>=2.16
+edge-tts>=7.0
+python-dotenv>=1.0
+pydantic>=2.7
+imageio-ffmpeg>=0.5
+numpy

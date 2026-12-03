@@ -12,7 +12,10 @@ if not exist ".venv" (
 )
 call .venv\Scripts\activate.bat
 python -m pip install --quiet --upgrade pip
-python -m pip install --quiet --upgrade -r requirements.txt || (echo Install failed. & pause & exit /b 1)
+python -m pip install --quiet --upgrade -r requirements.txt || (echo Install failed. Send a screenshot of this window to Claude. & pause & exit /b 1)
+python -m pip install --quiet --upgrade --no-deps faster-whisper
+python -m pip install --quiet --upgrade av >nul 2>nul || echo Optional package av skipped, that is OK.
+python -m pip install --quiet --upgrade onnxruntime >nul 2>nul || echo Optional package onnxruntime skipped, that is OK.
 echo Opening Clip Factory in your browser... keep this window open while you use it.
 python -m streamlit run app.py --browser.gatherUsageStats false
 pause

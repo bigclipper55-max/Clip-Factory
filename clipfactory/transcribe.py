@@ -28,8 +28,38 @@ class Segment:
         return asdict(self)
 
 
+def _has(module: str) -> bool:
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _prepare_imports():
+    """faster-whisper imports 'av' at startup, but we hand it raw audio so it never
+    uses it. Some Macs can't install 'av', so stand in an empty module."""
+    import sys
+    import types
+
+    if "av" not in sys.modules and not _has("av"):
+        sys.modules["av"] = types.ModuleType("av")
+
+
+def _load_wav(path: Path):
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(path)) as f:
+        data = np.frombuffer(f.readframes(f.getnframes()), dtype=np.int16)
+    return data.astype(np.float32) / 32768.0
+
+
 @lru_cache(maxsize=2)
 def _model(size: str):
+    _prepare_imports()
     from faster_whisper import WhisperModel
 
     # int8 on CPU works on any laptop; uses the GPU automatically if CUDA exists
@@ -59,9 +89,11 @@ def transcribe(
     say = progress or (lambda _m: None)
     say(f"Loading speech model ({model_size}), first time downloads it...")
     model = _model(model_size)
-    audio = extract_audio(media) if media.suffix.lower() != ".wav" else media
+    audio = extract_audio(media)  # always 16 kHz mono wav
     say("Transcribing speech...")
-    segs_iter, info = model.transcribe(str(audio), word_timestamps=True, vad_filter=True)
+    # vad_filter skips silence; it needs the optional onnxruntime package
+    segs_iter, info = model.transcribe(_load_wav(audio), word_timestamps=True,
+                                       vad_filter=_has("onnxruntime"))
     segments: list[Segment] = []
     for s in segs_iter:
         words = [Word(w.start, w.end, w.word.strip()) for w in (s.words or []) if w.word.strip()]

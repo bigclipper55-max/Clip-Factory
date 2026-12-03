@@ -163,7 +163,7 @@ def render_story(
     if len(images) == 1:
         cmd += ["-loop", "1", "-i", _rel(images[0])]
         graph += (f";[{idx}:v]scale=820:820:force_original_aspect_ratio=decrease,"
-                  f"format=rgba[pic];[base][pic]overlay=(W-w)/2:420[base2]")
+                  f"format=rgba[pic];[base][pic]overlay=(W-w)/2:500[base2]")
         base = "base2"
         idx += 1
     elif len(images) >= 2:
@@ -171,7 +171,7 @@ def render_story(
         cmd += ["-loop", "1", "-i", _rel(images[0]), "-loop", "1", "-i", _rel(images[1])]
         graph += (f";[{idx}:v]scale=500:720:force_original_aspect_ratio=decrease,format=rgba[p1]"
                   f";[{idx + 1}:v]scale=500:720:force_original_aspect_ratio=decrease,format=rgba[p2]"
-                  f";[base][p1]overlay=30:420[b1];[b1][p2]overlay=W-w-30:420[base2]")
+                  f";[base][p1]overlay=30:500[b1];[b1][p2]overlay=W-w-30:500[base2]")
         base = "base2"
         idx += 2
 

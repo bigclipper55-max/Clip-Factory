@@ -104,7 +104,7 @@ def make_story_video(
     dur, _ = render.probe(mp3)
 
     ass = captions.build_ass(words, WORK_DIR / f"{name}.ass", dur, hook=story.hook, hook_seconds=3.5,
-                             caption_y=1300 if series.pictures else 1000, highlight=highlight_color,
+                             caption_y=1380 if series.pictures else 1000, highlight=highlight_color,
                              corner_tag=f"PART {part}")
     say("Rendering the video...")
     out_dir = OUTPUT_DIR / "stories"

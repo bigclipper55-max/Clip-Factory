@@ -134,7 +134,7 @@ def hot_moments(video_url: str, n: int = 2, window: int = 75) -> tuple[list[tupl
     picks: list[tuple[float, float]] = []
     for h in sorted(heat, key=lambda h: h.get("value", 0), reverse=True):
         mid = (h["start_time"] + h["end_time"]) / 2
-        if mid < 30 or any(abs(mid - (a + b) / 2) < 150 for a, b in picks):
+        if mid < 30 or any(abs(mid - (a + b) / 2) < 90 for a, b in picks):
             continue  # skip intros and moments too close to one we already have
         start = max(0.0, mid - window * 0.55)
         picks.append((start, min(dur or start + window, start + window)))
@@ -161,6 +161,7 @@ def run(say: Callable[[str], None] | None = None, whisper_size: str = "base") ->
         say("Your watchlist is empty. Add some streamers or channels first.")
         return []
     layout, bg = _layout()
+    per_video = int(cfg.get("auto_clips_per_video", 5))
     made: list[Path] = []
     for src in watch:
         creator = src.get("creator") or src["url"]
@@ -185,19 +186,22 @@ def run(say: Callable[[str], None] | None = None, whisper_size: str = "base") ->
                                                  watermark=cfg["handle"], out_dir=out_dir, progress=say)
                     made += [r.video for r in results]
                 else:
-                    moments, info = hot_moments(c["url"], n=2) if c["kind"] == "youtube" else ([], {})
-                    if not moments:
+                    moments, info = hot_moments(c["url"], n=per_video) if c["kind"] == "youtube" else ([], {})
+                    whole = not moments
+                    if whole:
                         if c.get("duration") and c["duration"] > 40 * 60:
                             say("  No 'most replayed' data and it's too long to scan, skipping.")
                             _mark_seen(c["url"])
                             continue
                         moments = [(0.0, 0.0)]  # whole (short) video
+                    say(f"  Cutting {per_video if whole else len(moments)} clip(s) from this video...")
                     for start, end in moments:
                         s_txt = "" if end == 0 else str(int(start))
                         e_txt = "" if end == 0 else str(int(end))
                         path = download.download(c["url"], s_txt, e_txt, say)
                         results = clipper.make_clips(
-                            path, f"{creator}: {c['title']}", n_clips=1, min_len=20, max_len=60,
+                            path, f"{creator}: {c['title']}", n_clips=per_video if whole else 1,
+                            min_len=20, max_len=60,
                             layout=layout, background=bg, niche=niche, whisper_size=whisper_size,
                             highlight_color=cfg["highlight"], watermark=cfg["handle"],
                             out_dir=out_dir, progress=say)

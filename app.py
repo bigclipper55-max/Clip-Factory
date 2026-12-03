@@ -118,7 +118,7 @@ with tab_clip:
                                    "comedy", "motivation", "other"])
 
     c1, c2, c3 = st.columns(3)
-    n_clips = c1.slider("How many clips", 1, 10, 3)
+    n_clips = c1.slider("How many clips", 1, 10, 5)
     min_len = c2.slider("Shortest clip (seconds)", 10, 60, 20)
     max_len = c3.slider("Longest clip (seconds)", 20, 180, 60,
                         help="TikTok's Creator Rewards only pays on videos over 1 minute.")
@@ -335,12 +335,16 @@ with tab_auto:
                 st.rerun()
 
     c1, c2, c3 = st.columns(3)
-    per = c1.slider("Videos/clips per streamer each run", 1, 5, int(cfg["auto_per_source"]))
+    per = c1.slider("Videos per streamer each run", 1, 10, int(cfg["auto_per_source"]),
+                    help="How many of their most popular recent videos (or Twitch clips) to use.")
+    per_video = c1.slider("Clips from each video", 1, 10, int(cfg.get("auto_clips_per_video", 5)),
+                          help="How many clips to cut from each long video. Twitch clips are always 1.")
     days = c2.slider("Only from the last ... days", 1, 30, int(cfg["auto_days"]))
     lay = c3.selectbox("Layout", list(render.LAYOUTS), index=list(render.LAYOUTS).index(cfg["auto_layout"]),
                        format_func=lambda k: render.LAYOUTS[k].split(":")[0])
-    if (per, days, lay) != (cfg["auto_per_source"], cfg["auto_days"], cfg["auto_layout"]):
-        settings.save(auto_per_source=per, auto_days=days, auto_layout=lay)
+    if (per, per_video, days, lay) != (cfg["auto_per_source"], cfg.get("auto_clips_per_video"),
+                                       cfg["auto_days"], cfg["auto_layout"]):
+        settings.save(auto_per_source=per, auto_clips_per_video=per_video, auto_days=days, auto_layout=lay)
     if st.button("⚡ Find and clip now", type="primary", disabled=not watch):
         status = st.status("Auto-clipping... this can take a while", expanded=True)
         try:

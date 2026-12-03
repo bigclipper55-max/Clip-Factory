@@ -17,13 +17,14 @@ DEFAULTS = {
     "story_seconds": 65,       # default story length
     "sheet_link": "",          # Google Sheets tracker for the Analytics page
     "watchlist": [],           # auto-clipper sources: [{"url", "niche", "creator"}]
-    "auto_per_source": 2,      # how many popular videos/clips to take per source each run
-    "auto_days": 7,
-    "auto_layout": "blur",     # layout for auto clips: split / stream / blur / fill            # only look at videos from the last N days
+    "auto_per_source": 3,      # how many popular videos/clips to take per source each run
+    "auto_clips_per_video": 5,  # how many clips to cut from each long video
+    "auto_days": 7,            # only look at videos from the last N days
+    "auto_layout": "blur",     # layout for auto clips: split / stream / blur / fill
 }
 
 LIMITS = {"caption_size": (70, 170), "words_per_caption": (1, 5), "story_seconds": (20, 180),
-          "auto_per_source": (1, 10), "auto_days": (1, 60)}
+          "auto_per_source": (1, 10), "auto_clips_per_video": (1, 10), "auto_days": (1, 60)}
 COLORS = ("yellow", "green", "white")
 
 

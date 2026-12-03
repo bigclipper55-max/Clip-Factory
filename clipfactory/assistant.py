@@ -78,7 +78,7 @@ TOOLS = [
     _tool("clip_video", "Download a YouTube/Twitch video by link and cut its best moments into "
           "vertical clips (takes a few minutes; costs a few cents).", {
               "url": S, "what_is_it": {**S, "description": "short description, e.g. 'Kai Cenat GTA 6 reaction'"},
-              "clips": {"type": "integer", "description": "how many clips, 1-5"},
+              "clips": {"type": "integer", "description": "how many clips, 1-10 (default 5)"},
               "start": {**S, "description": "optional, only from this time, e.g. 1:20:00"},
               "end": {**S, "description": "optional, only to this time"}}, ["url"]),
     _tool("run_auto_clip", "Run the auto-clipper over the watchlist: finds the most popular recent "
@@ -184,7 +184,7 @@ def run_tool(name: str, args: dict, videos: list[Path], say: Callable[[str], Non
         layout = st.get("auto_layout", "blur")
         bgs = list_backgrounds()
         res = clipper.make_clips(path, args.get("what_is_it") or path.stem,
-                                 n_clips=max(1, min(5, int(args.get("clips") or 2))),
+                                 n_clips=max(1, min(10, int(args.get("clips") or 5))),
                                  layout=layout if (layout != "split" or bgs) else "blur",
                                  background=bgs[0] if bgs else None, highlight_color=st["highlight"],
                                  watermark=st["handle"], progress=say)

@@ -17,5 +17,6 @@ python -m pip install --quiet --upgrade --no-deps faster-whisper
 # optional extras: fine if these fail on some Macs
 python -m pip install --quiet --upgrade av >/dev/null 2>&1 || echo "(optional package 'av' skipped, that's OK)"
 python -m pip install --quiet --upgrade onnxruntime >/dev/null 2>&1 || echo "(optional package 'onnxruntime' skipped, that's OK)"
+mkdir -p ~/.streamlit; [ -f ~/.streamlit/credentials.toml ] || printf '[general]\nemail = ""\n' > ~/.streamlit/credentials.toml
 echo "Opening Clip Factory in your browser... (keep this window open while you use it)"
 python -m streamlit run app.py --browser.gatherUsageStats false

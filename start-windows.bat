@@ -16,6 +16,8 @@ python -m pip install --quiet --upgrade -r requirements.txt || (echo Install fai
 python -m pip install --quiet --upgrade --no-deps faster-whisper
 python -m pip install --quiet --upgrade av >nul 2>nul || echo Optional package av skipped, that is OK.
 python -m pip install --quiet --upgrade onnxruntime >nul 2>nul || echo Optional package onnxruntime skipped, that is OK.
+if not exist "%USERPROFILE%\.streamlit" mkdir "%USERPROFILE%\.streamlit"
+if not exist "%USERPROFILE%\.streamlit\credentials.toml" (echo [general]& echo email = "")> "%USERPROFILE%\.streamlit\credentials.toml"
 echo Opening Clip Factory in your browser... keep this window open while you use it.
 python -m streamlit run app.py --browser.gatherUsageStats false
 pause

@@ -345,14 +345,31 @@ with tab_auto:
     if (per, per_video, days, lay) != (cfg["auto_per_source"], cfg.get("auto_clips_per_video"),
                                        cfg["auto_days"], cfg["auto_layout"]):
         settings.save(auto_per_source=per, auto_clips_per_video=per_video, auto_days=days, auto_layout=lay)
-    if st.button("⚡ Find and clip now", type="primary", disabled=not watch):
-        status = st.status("Auto-clipping... this can take a while", expanded=True)
-        try:
-            new = autoclip.run(lambda m: status.write(m))
-            status.update(label=f"Done: {len(new)} new clip(s) to review", state="complete")
-        except Exception as e:
-            status.update(label="Something went wrong", state="error")
-            st.error(friendly(e))
+    if st.button("⚡ Find and clip now", type="primary", disabled=not watch or autoclip.JOB["running"]):
+        autoclip.start_background()
+
+    @st.fragment(run_every=3 if autoclip.JOB["running"] else None)
+    def auto_progress():
+        job = autoclip.JOB
+        if not (job["running"] or job["log"]):
+            return
+        if job["running"]:
+            label, state = "Auto-clipping in the background... you can use other tabs meanwhile", "running"
+        elif job["error"]:
+            label, state = "Something went wrong", "error"
+        else:
+            label, state = f"Done at {job['finished']}: {job['made']} new clip(s) to review", "complete"
+        with st.status(label, state=state, expanded=job["running"]):
+            for line in job["log"][-40:]:
+                st.write(line)
+        if job["error"]:
+            st.error(friendly(RuntimeError(job["error"])))
+        if not job["running"] and st.session_state.get("auto_was_running"):
+            st.session_state["auto_was_running"] = False
+            st.rerun()  # refresh the whole page so the review queue shows the new clips
+        st.session_state["auto_was_running"] = job["running"]
+
+    auto_progress()
     st.caption("Already-clipped videos are remembered, so running it again only grabs new ones.")
 
     st.subheader("Review queue")

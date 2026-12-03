@@ -213,6 +213,31 @@ def run(say: Callable[[str], None] | None = None, whisper_size: str = "base") ->
     return made
 
 
+# ---------------- background run (keeps going if you click around the app) ----------------
+JOB: dict = {"running": False, "log": [], "made": 0, "error": "", "finished": ""}
+
+
+def start_background(whisper_size: str = "base") -> bool:
+    """Start a run in the background. Returns False if one is already running."""
+    import threading
+
+    if JOB["running"]:
+        return False
+    JOB.update(running=True, log=[], made=0, error="", finished="")
+
+    def work():
+        try:
+            JOB["made"] = len(run(lambda m: JOB["log"].append(m), whisper_size))
+        except Exception as e:
+            JOB["error"] = str(e)
+        finally:
+            JOB["running"] = False
+            JOB["finished"] = datetime.now().strftime("%I:%M %p").lstrip("0")
+
+    threading.Thread(target=work, daemon=True).start()
+    return True
+
+
 def review_queue() -> list[Path]:
     if not REVIEW_DIR.exists():
         return []

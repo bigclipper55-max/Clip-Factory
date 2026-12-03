@@ -107,7 +107,40 @@ def ffmpeg_exe() -> str:
         return found
     import imageio_ffmpeg
 
-    return imageio_ffmpeg.get_ffmpeg_exe()
+    exe = imageio_ffmpeg.get_ffmpeg_exe()
+    _put_on_path(exe)
+    return exe
+
+
+def _put_on_path(exe: str):
+    """yt-dlp looks for a program called exactly 'ffmpeg' on the PATH (for partial
+    downloads). The bundled one has a long name, so link it as 'ffmpeg' in a
+    private folder and add that folder to the PATH."""
+    import shutil
+
+    bindir = DATA_DIR / "bin"
+    name = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
+    link = bindir / name
+    try:
+        bindir.mkdir(parents=True, exist_ok=True)
+        if link.is_symlink() and os.path.realpath(link) != os.path.realpath(exe):
+            link.unlink()  # old link from before a reinstall
+        if not link.exists():
+            try:
+                link.symlink_to(exe)
+            except OSError:
+                shutil.copy2(exe, link)
+                link.chmod(0o755)
+        if str(bindir) not in os.environ.get("PATH", "").split(os.pathsep):
+            os.environ["PATH"] = str(bindir) + os.pathsep + os.environ.get("PATH", "")
+    except OSError:
+        pass
+
+
+try:  # make sure every tool (yt-dlp too) can find ffmpeg from the start
+    ffmpeg_exe()
+except Exception:
+    pass
 
 
 def list_backgrounds() -> list[Path]:

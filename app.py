@@ -12,6 +12,7 @@ import streamlit as st
 from clipfactory import analytics, assistant, autoclip, clipper, config, download, render, settings, story
 
 st.set_page_config(page_title="Clip Factory", page_icon="🎬", layout="wide")
+config.ensure_dirs()  # in case a folder was deleted while the app was open
 
 
 def save_upload(upload, folder: Path, name: str | None = None) -> Path:

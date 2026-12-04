@@ -45,8 +45,13 @@ load_dotenv(ENV_FILE, override=True)  # the key you pasted in the app always win
 for _var in ("ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_BASE_URL"):
     os.environ.pop(_var, None)
 
-for _d in (OUTPUT_DIR, DOWNLOADS_DIR, BACKGROUNDS_DIR, SERIES_DIR, WORK_DIR):
-    _d.mkdir(exist_ok=True)
+def ensure_dirs():
+    """(Re)create the app's folders, e.g. if one was deleted while the app was open."""
+    for d in (DATA_DIR, OUTPUT_DIR, DOWNLOADS_DIR, BACKGROUNDS_DIR, SERIES_DIR, WORK_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+ensure_dirs()
 
 # Claude model used for highlight picking, hooks, captions and story writing.
 CLAUDE_MODEL = os.getenv("CLAUDE_MODEL", "claude-opus-5-5")
@@ -145,4 +150,5 @@ except Exception:
 
 def list_backgrounds() -> list[Path]:
     exts = {".mp4", ".mov", ".mkv", ".webm"}
+    BACKGROUNDS_DIR.mkdir(parents=True, exist_ok=True)
     return sorted(p for p in BACKGROUNDS_DIR.iterdir() if p.suffix.lower() in exts)
